@@ -24,6 +24,7 @@ The window is an upright XY rectangle: width along X, height along Y, fixed norm
 - The aperture is single-sided: it closes when viewed from the -Z side.
 - Perspective and orthographic cameras share the same world-space aperture. The default is orthographic, looking from +Z at 12° elevation, with distance 28 and vertical bounds ±7.2. Reset camera restores this wider framing.
 - Terrain back faces are culled in the color and depth passes. Camera elevation is limited to 0° or above for both pointer dragging and panel controls, including after a camera reset.
+- Four side walls follow the displayed terrain's boundary, including erosion and noise height detail, and extend down beyond the camera's visible range. Each frame, the closed bottom is placed at least one world unit below the lowest corner of the camera frustum, so a taller window cannot reveal a lower edge. This follows orbit, pan and zoom in both projection modes. The base writes depth and outputs opaque pure black, bypassing area lighting, HDR and the window transition. It also occludes the full- and half-resolution depth passes without supplying shadow samples for the terrain.
 
 The area light reads the same window position and dimensions, emits toward +Z, and uses the terrain's shared material color, roughness and metallic values. Its intensity defaults to 4; setting it to zero restores the black foreground from stage one. Window visibility and the rear HDR are independent of this intensity.
 
@@ -45,7 +46,7 @@ With **Fast area shadows** off, each of the 16 light samples checks up to 32 pos
 
 The foreground/rear transition spans at most 20% of the smaller window dimension and narrows to zero at its edges. It blends the two lighting models in linear RGB before tone mapping so the mountain does not abruptly change brightness at the window plane. Its HDR contribution fades out as light intensity drops from 1 to 0, preserving a black foreground with the light off, and closes with the aperture when viewed from behind. This is an artistic transition, not an indirect-light simulation; the rear HDR rendering is unchanged.
 
-SVG, paper preview, ink layers, mesh contours, the solid base and the old line-layer demo remain removed. PNG capture and height-data JSON export remain.
+SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain removed. PNG capture and height-data JSON export remain; height data contains the terrain surface, with the base generated only for rendering.
 
 ## Controls
 

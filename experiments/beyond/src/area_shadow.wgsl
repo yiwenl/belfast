@@ -22,6 +22,8 @@ fn area_shadow_mask(normal: vec3<f32>, position: vec3<f32>) -> u32 {
 
 @fragment
 fn area_shadow_fragment(in: Vertex) -> @location(0) vec4<f32> {
+    // The unlit base occludes terrain but cannot supply its shadow samples or normals.
+    if (in.is_base != 0u) { return vec4(0.0); }
     // Rear terrain still occludes this pass, but must never supply foreground shadow samples.
     if (in.world_position.z < view.window_center.z) { return vec4(0.0); }
     let normal = normal_at(in.grid_position);

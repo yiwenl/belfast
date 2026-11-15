@@ -14,6 +14,7 @@ struct View {
     window_size: vec4<f32>, // width and height in world units
     area_light: vec4<f32>, // emitted radiance, terrain shadows, fast area shadows, padding
     height_detail: vec4<f32>, // displacement in world units (zero disables), UV repeat scale
+    base: vec4<f32>, // bottom Y in world units, below the camera frustum
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> heights: array<vec4<f32>>;

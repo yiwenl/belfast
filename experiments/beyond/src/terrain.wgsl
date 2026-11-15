@@ -2,10 +2,40 @@ struct Vertex {
     @invariant @builtin(position) position: vec4<f32>,
     @location(0) grid_position: vec2<f32>,
     @location(1) world_position: vec3<f32>,
+    @location(2) @interpolate(flat) is_base: u32,
 };
+fn base_vertex(id: u32) -> Vertex {
+    let side = u32(view.grid.x) - 1u;
+    let wall_vertices = side * 4u * 6u;
+    let bottom = view.base.x;
+    let corners = array<vec2<u32>, 6>(vec2(0u, 0u), vec2(0u, 1u), vec2(1u, 0u), vec2(1u, 0u), vec2(0u, 1u), vec2(1u, 1u));
+    var out: Vertex;
+    if (id < wall_vertices) {
+        let edge = id / (side * 6u);
+        let corner = corners[id % 6u];
+        let starts = array<vec2<f32>, 4>(vec2(0.0), vec2(f32(side), 0.0), vec2(f32(side)), vec2(0.0, f32(side)));
+        let directions = array<vec2<f32>, 4>(vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0), vec2(0.0, -1.0));
+        let p = starts[edge] + directions[edge] * f32((id / 6u) % side + corner.x);
+        // Share every boundary vertex with the displaced terrain to keep the walls sealed.
+        out.grid_position = p;
+        out.world_position = world_position(p);
+        if (corner.y == 0u) { out.world_position.y = bottom; }
+    } else {
+        // Reverse the surface winding so the bottom faces outward under backface culling.
+        let p = vec2<f32>(corners[id - wall_vertices].yx) * f32(side);
+        out.grid_position = p;
+        out.world_position = world_position(p);
+        out.world_position.y = bottom;
+    }
+    out.position = view.matrix * vec4(out.world_position, 1.0);
+    out.is_base = 1u;
+    return out;
+}
 @vertex
 fn mesh_vertex(@builtin(vertex_index) id: u32) -> Vertex {
     let side = u32(view.grid.x) - 1u;
+    let surface_vertices = side * side * 6u;
+    if (id >= surface_vertices) { return base_vertex(id - surface_vertices); }
     let square = id / 6u;
     let corners = array<vec2<u32>, 6>(vec2(0u, 0u), vec2(0u, 1u), vec2(1u, 0u), vec2(1u, 0u), vec2(0u, 1u), vec2(1u, 1u));
     let p = vec2<f32>(vec2(square % side, square / side) + corners[id % 6u]);
@@ -13,6 +43,7 @@ fn mesh_vertex(@builtin(vertex_index) id: u32) -> Vertex {
     out.world_position = world_position(p);
     out.position = view.matrix * vec4(out.world_position, 1.0);
     out.grid_position = p;
+    out.is_base = 0u;
     return out;
 }
 fn pbr_output(color: vec3<f32>) -> vec3<f32> {
@@ -23,6 +54,7 @@ fn pbr_output(color: vec3<f32>) -> vec3<f32> {
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
     let depth_tolerance = max(fwidth(in.position.z) * 2.0, 0.00001);
+    if (in.is_base != 0u) { return vec4(0.0, 0.0, 0.0, 1.0); }
     if (in.world_position.z >= view.window_center.z) {
         let normal = normal_at(in.grid_position);
         var lit = window_light(normal, in.world_position, in.position.xyz, depth_tolerance);

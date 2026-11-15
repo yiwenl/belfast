@@ -5,13 +5,14 @@ use belfast::{
     PerspectiveCamera,
 };
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 
 pub const GRID: u32 = 512;
 pub const DROPLETS: u32 = 1024;
 const WORLD: f32 = 12.0;
 const MSAA_SAMPLES: u32 = 4;
 const SURFACE_VERTICES: u32 = (GRID - 1) * (GRID - 1) * 6;
+const BASE_VERTICES: u32 = (GRID - 1) * 4 * 6 + 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -31,6 +32,7 @@ struct ViewUniform {
     window_size: [f32; 4],
     area_light: [f32; 4],
     height_detail: [f32; 4],
+    base: [f32; 4],
 }
 
 pub struct Scene {
@@ -889,6 +891,17 @@ impl Scene {
                 [eye[0], eye[1], eye[2], 1.0],
             )
         };
+        // Extend below the whole visible frustum so the base has no visible lower edge.
+        let inverse = Mat4::from_cols_array(&matrix).inverse();
+        let mut base_bottom = -0.6_f32;
+        for z in [0.0, 1.0] {
+            for y in [-1.0, 1.0] {
+                for x in [-1.0, 1.0] {
+                    let corner = inverse.project_point3(Vec3::new(x, y, z));
+                    base_bottom = base_bottom.min(corner.y - 1.0);
+                }
+            }
+        }
         self.view_uniform.write(
             device,
             &[ViewUniform {
@@ -927,6 +940,7 @@ impl Scene {
                     0.0,
                 ],
                 height_detail: self.height_detail,
+                base: [base_bottom, 0.0, 0.0, 0.0],
             }],
             0,
         );
@@ -975,6 +989,7 @@ impl Scene {
         let fast_area_shadows = self.fast_area_shadows
             && self.area_shadows
             && self.area_intensity > 0.0;
+        let mesh_vertices = SURFACE_VERTICES + BASE_VERTICES;
         if fast_area_shadows {
             {
                 // Prevent hidden full-resolution surfaces from entering the upsampling fallback.
@@ -995,7 +1010,7 @@ impl Scene {
                 });
                 pass.set_bind_group(0, &self.view_group, &[]);
                 pass.set_pipeline(&self.terrain_depth_pipeline);
-                pass.draw(0..SURFACE_VERTICES, 0..1);
+                pass.draw(0..mesh_vertices, 0..1);
             }
             // Resolve depth first so hidden layers do not each march eight shadow rays.
             for (pipeline, depth_only) in [
@@ -1032,7 +1047,7 @@ impl Scene {
                 });
                 pass.set_bind_group(0, &self.view_group, &[]);
                 pass.set_pipeline(pipeline);
-                pass.draw(0..SURFACE_VERTICES, 0..1);
+                pass.draw(0..mesh_vertices, 0..1);
             }
         }
         {
@@ -1069,7 +1084,7 @@ impl Scene {
             pass.set_pipeline(&self.window_pipeline);
             pass.draw(0..6, 0..1);
             pass.set_pipeline(&self.mesh_pipeline);
-            pass.draw(0..SURFACE_VERTICES, 0..1);
+            pass.draw(0..mesh_vertices, 0..1);
             if self.show_heightmap {
                 let width = self.width as f32;
                 let height = self.height as f32;
