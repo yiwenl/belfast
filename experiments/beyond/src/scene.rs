@@ -31,6 +31,7 @@ struct ViewUniform {
     window_size: [f32; 4],
     area_light: [f32; 4],
     normal_detail: [f32; 4],
+    height_detail: [f32; 4],
 }
 
 pub struct Scene {
@@ -40,6 +41,10 @@ pub struct Scene {
     pub ortho_bound: f32,
     pub skeleton: SkeletonInput,
     pub terrain: Buffer,
+    pub display_terrain: Buffer,
+    height_compute: Compute,
+    height_group: BindGroup,
+    last_height_detail: Option<[f32; 4]>,
     droplets: Buffer,
     sim_uniform: Buffer,
     view_uniform: Buffer,
@@ -96,6 +101,7 @@ pub struct Scene {
     pub detail_normals: bool,
     pub normal_intensity: f32,
     pub normal_uv_scale: f32,
+    pub height_detail: [f32; 4],
 }
 
 fn buffer_entry(
@@ -227,6 +233,19 @@ fn random_normal_texture(device: &Device) -> wgpu::Texture {
     }
     rgba16_texture(device, SIZE, SIZE, &rgba, "MountainDetailNormals")
 }
+fn noise_height_texture(device: &Device) -> wgpu::Texture {
+    const SIZE: u32 = 64;
+    let mut state = 0xa511e9b3_u32;
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for _ in 0..SIZE * SIZE {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let height = state as f32 / u32::MAX as f32 * 2.0 - 1.0;
+        rgba.extend_from_slice(&[height, 0.0, 0.0, 1.0]);
+    }
+    rgba16_texture(device, SIZE, SIZE, &rgba, "MountainNoiseHeight")
+}
 fn view_bind_group(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
@@ -353,6 +372,12 @@ impl Scene {
             BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC,
             "MountainHeightfield",
         );
+        let display_terrain = Buffer::create(
+            device,
+            terrain.size(),
+            BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC,
+            "MountainDisplayHeightfield",
+        );
         let droplets = Buffer::create(
             device,
             u64::from(DROPLETS) * 64,
@@ -456,6 +481,43 @@ impl Scene {
             )
         })
         .collect();
+        let height_compute = Compute::new(
+            device,
+            &format!(
+                "{}\n{}",
+                include_str!("common.wgsl"),
+                include_str!("height_detail.wgsl")
+            ),
+            ComputeOptions::new("MountainHeightDetail"),
+        );
+        let height_texture = noise_height_texture(device);
+        let height_view = height_texture.create_view(&Default::default());
+        let height_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("MountainHeightSampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let height_group = BindGroup::create(
+            device,
+            &height_compute.get_bind_group_layout(0),
+            &[
+                resource(0, &view_uniform),
+                resource(1, &terrain),
+                resource(2, &display_terrain),
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&height_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&height_sampler),
+                },
+            ],
+            "MountainHeightDetailGroup",
+        );
         let peak = Buffer::create(device, 16, BufferUsage::storage(), "MountainPeak");
         let peak_compute = Compute::new(
             device,
@@ -471,7 +533,7 @@ impl Scene {
             &peak_compute.get_bind_group_layout(0),
             &[
                 resource(0, &view_uniform),
-                resource(1, &terrain),
+                resource(1, &display_terrain),
                 resource(2, &peak),
             ],
             "MountainPeakGroup",
@@ -518,7 +580,7 @@ impl Scene {
             device,
             &view_layout,
             &view_uniform,
-            &terrain,
+            &display_terrain,
             &peak,
             &env_irradiance,
             &env_specular,
@@ -704,6 +766,10 @@ impl Scene {
             ortho_bound: 7.2,
             skeleton: SkeletonInput::default(),
             terrain,
+            display_terrain,
+            height_compute,
+            height_group,
+            last_height_detail: None,
             droplets,
             sim_uniform,
             view_uniform,
@@ -760,6 +826,7 @@ impl Scene {
             detail_normals: false,
             normal_intensity: 0.0,
             normal_uv_scale: 2.0,
+            height_detail: [0.011, 8.0, 0.0, 0.0],
         };
         scene.set_erosion(
             device,
@@ -771,6 +838,7 @@ impl Scene {
     pub fn reset(&mut self, device: &Device, heights: &[f32], seeds: &[u32]) {
         let data: Vec<[f32; 4]> = heights.iter().map(|h| [*h, *h, 0.0, 0.0]).collect();
         self.terrain.write(device, &data, 0);
+        self.last_height_detail = None;
         let mut state = vec![[0u32; 16]; DROPLETS as usize];
         for (d, seed) in state.iter_mut().zip(seeds) {
             d[12] = (*seed).max(1);
@@ -807,7 +875,7 @@ impl Scene {
             device,
             &self.view_layout,
             &self.view_uniform,
-            &self.terrain,
+            &self.display_terrain,
             &self.peak,
             &self.env_irradiance,
             &self.env_specular,
@@ -917,6 +985,7 @@ impl Scene {
                     0.0,
                     0.0,
                 ],
+                height_detail: self.height_detail,
             }],
             0,
         );
@@ -953,6 +1022,15 @@ impl Scene {
             }
         }
         self.steps += count;
+        if count > 0 || self.last_height_detail != Some(self.height_detail) {
+            self.height_compute.run(
+                &mut encoder,
+                Some(&self.height_group),
+                [GRID.div_ceil(8), GRID.div_ceil(8), 1],
+                None,
+            );
+            self.last_height_detail = Some(self.height_detail);
+        }
         if self.directional_shadows && self.area_shadows && self.area_intensity > 0.0 {
             self.peak_compute.run(
                 &mut encoder,

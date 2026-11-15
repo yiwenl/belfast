@@ -47,6 +47,9 @@ const values = {
   detailNormals: false,
   normalIntensity: 0,
   normalUvScale: 2,
+  detailHeight: true,
+  heightIntensity: 0.011,
+  heightUvScale: 8,
   windowX: 0,
   windowY: 1.5,
   windowZ: 0,
@@ -74,6 +77,7 @@ let detach: (() => void) | undefined;
 let frameId = 0;
 let disposed = false;
 let pendingPng = false;
+let pendingHeights = false;
 let frames = 0;
 let lastMeter = performance.now();
 let refreshingCamera = false;
@@ -117,6 +121,9 @@ function applyView() {
       +values.detailNormals,
       values.normalIntensity,
       values.normalUvScale,
+      +values.detailHeight,
+      values.heightIntensity,
+      values.heightUvScale,
     ]),
   );
   app?.setPaused(values.paused);
@@ -285,6 +292,15 @@ function createPane() {
     physics.addBinding(values, key, { label, min, max, step }).on("change", applyErosion);
   simulation.addButton({ title: "Reset erosion" }).on("click", reset);
 
+  const heightDetail = pane.addFolder({ title: "Noise height map", expanded: true });
+  heightDetail.addBinding(values, "detailHeight", { label: "Enabled" }).on("change", applyView);
+  heightDetail
+    .addBinding(values, "heightIntensity", { label: "Intensity", min: 0, max: 0.02, step: 0.001 })
+    .on("change", applyView);
+  heightDetail
+    .addBinding(values, "heightUvScale", { label: "UV scale", min: 2, max: 8, step: 0.1 })
+    .on("change", applyView);
+
   const lighting = pane.addFolder({ title: "Material & HDR", expanded: false });
   for (const [key, label, min, max, step] of [
     ["envGain", "Environment", 0, 2, 0.05],
@@ -367,7 +383,9 @@ function createPane() {
     .addBinding(values, "debugGain", { label: "Gain", min: 0.1, max: 10, step: 0.1 })
     .on("change", applyView);
   pane.addButton({ title: "Save PNG" }).on("click", capturePng);
-  pane.addButton({ title: "Save height data" }).on("click", () => void saveHeights());
+  pane.addButton({ title: "Save height data" }).on("click", () => {
+    pendingHeights = true;
+  });
   statusFolder = pane.addFolder({ title: "Status", expanded: false });
   for (const key of ["status", "steps", "fps", "error"] as const)
     statusFolder.addBinding(feedback, key, {
@@ -418,7 +436,7 @@ async function start() {
       if (disposed) return;
       try {
         created.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2));
-        created.frame(now);
+        const rendered = created.frame(now);
         frames++;
         if (now - lastMeter > 500) {
           feedback.fps = Math.round((frames * 1000) / (now - lastMeter));
@@ -442,12 +460,17 @@ async function start() {
                   : "Eroding…",
           );
         }
-        if (pendingPng) {
+        if (rendered && pendingPng) {
           pendingPng = false;
           void savePng(canvas, filename("png", created.steps())).then(
             () => message("PNG saved"),
             (error) => fail(error),
           );
+        }
+        if (rendered && pendingHeights) {
+          // Capture settings and heights together after displacement has been submitted.
+          pendingHeights = false;
+          void saveHeights();
         }
         frameId = requestAnimationFrame(frame);
       } catch (error) {

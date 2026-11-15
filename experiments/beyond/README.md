@@ -29,6 +29,12 @@ The area light reads the same window position and dimensions, emits toward +Z, a
 
 Lighting uses 4 × 4 samples in projected angle space, weighted by their solid-angle Jacobian, with diffuse/GGX reflection. These samples follow the emitter's angular extent as the terrain approaches the window, avoiding the near-plane loss of light.
 
+**Noise height map** adds actual height displacement after erosion. A fixed-seed 64 × 64 signed noise texture repeats over the terrain's XZ UVs with linear filtering. It starts enabled at intensity 0.011 world units and UV scale 8; higher UV scale makes the bumps smaller. Disabling it or setting intensity to zero restores the original terrain height without restarting erosion. The existing normal map remains independently available and disabled by default.
+
+A GPU pass prepares a separate display height field only when erosion, terrain reset or the noise controls change. Mesh positions, surface normals, all shadow modes, the directional-light peak, the height-map overlay and height-data export share this field. Noise is sampled once per terrain vertex during that update, not during each shadow-ray step. The hydraulic simulation keeps its original height field, so this detail does not accumulate or change the erosion result. Both current and initial display heights receive the same displacement; soil and erosion channels remain unchanged.
+
+The mesh remains 512 × 512, with no tessellation. UV scale ranges from 2 to 8; near 8 the noise reaches the terrain's vertex spacing and can lose fine detail. Fine cast shadows remain limited by the existing shadow-ray spacing and bias.
+
 **Normal map** adds fixed random pixel normals to both the foreground area lighting and rear HDR, including the transition at the window. A 128 × 128 texture is generated once from a fixed seed, stores signed tangent-space normals in linear `Rgba16Float`, and repeats in terrain XZ coordinates. Each texel tilts the existing surface normal; it does not displace the terrain or add micro-shadow rays. It starts disabled, with intensity 0 and UV scale 2. UV scale controls repetitions across the terrain's 0–1 UV range: higher values make grains smaller. Setting intensity to zero or disabling the toggle restores the original shading normal. HDR shadows also start disabled.
 
 Grains retain crisp texel boundaries nearby and fade out as the screen footprint grows from 0.5 to 1.5 grains per pixel, reducing distant shimmer without temporal accumulation. Shadow-ray offsets, the half-resolution shadow normals and edge-aware reconstruction all keep the original terrain normal. Larger strengths can exaggerate facets, and the XZ projection stretches grains along steep slopes.
@@ -52,11 +58,12 @@ SVG, paper preview, ink layers, mesh contours, the solid base and the old line-l
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution), and **Directional shadows** (on: directional, off: area-light shadows). All update live without restarting erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
+- **Noise height map:** **Enabled**, **Intensity** (0–0.02 world units) and **UV scale** (2–8) adjust actual terrain displacement live without resetting erosion.
 - **Material & HDR:** material color, roughness and metallic apply to both sides. **Normal map → Enabled**, **Intensity** (0–1) and **UV scale** (0.1–16) update the surface detail live. HDR brightness/orientation and **HDR shadows** affect the rear terrain and the short transition at the aperture.
 - **Camera:** orbit, elevation (minimum 0°), projection, distance/bounds and reset. Drag to orbit, Shift + drag to pan, scroll to zoom.
 - **Height map:** initial/current terrain selection and optional channel overlay.
 - **Save PNG / Cmd+S / Ctrl+S:** capture the rendered canvas without the controls.
-- **Save height data:** export interleaved height, initial height, deposited soil and erosion channels with settings.
+- **Save height data:** export interleaved displayed height, displayed initial height, deposited soil and erosion channels with settings. The first two channels include the active noise height detail.
 - **Status:** simulation steps, FPS and errors. Initialization/rendering errors automatically expand this folder.
 
 The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.

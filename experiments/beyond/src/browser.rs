@@ -118,7 +118,7 @@ impl ExperimentApp {
         Ok(())
     }
 
-    pub fn frame(&mut self, timestamp_ms: f64) -> Result<(), JsValue> {
+    pub fn frame(&mut self, timestamp_ms: f64) -> Result<bool, JsValue> {
         if !timestamp_ms.is_finite() || timestamp_ms < 0.0 {
             return Err(js_error(
                 "Frame timestamp must be finite, non-negative milliseconds",
@@ -132,17 +132,17 @@ impl ExperimentApp {
         self.last_frame_ms = Some(timestamp_ms.max(previous));
         self.scene.update(&self.device, delta_seconds, timestamp_ms);
         if !self.drawable {
-            return Ok(());
+            return Ok(false);
         }
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(self.device.gpu(), &self.config);
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface = self
@@ -150,7 +150,7 @@ impl ExperimentApp {
                     .create_surface(wgpu::SurfaceTarget::Canvas(self.canvas.clone()))
                     .map_err(js_error)?;
                 self.surface.configure(self.device.gpu(), &self.config);
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err(js_error("WebGPU surface validation failed"));
@@ -164,7 +164,7 @@ impl ExperimentApp {
         if reconfigure {
             self.surface.configure(self.device.gpu(), &self.config);
         }
-        Ok(())
+        Ok(true)
     }
 
     #[wasm_bindgen(js_name = pointerDown)]
@@ -246,7 +246,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 23 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 26 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -275,6 +275,13 @@ impl ExperimentApp {
         self.scene.detail_normals = values[20] > 0.5;
         self.scene.normal_intensity = values[21].clamp(0.0, 1.0);
         self.scene.normal_uv_scale = values[22].clamp(0.1, 16.0);
+        self.scene.height_detail = [
+            if values[23] > 0.5 { values[24].clamp(0.0, 0.02) } else { 0.0 },
+            // shortcut: at eight repeats noise reaches the grid spacing; increase mesh resolution for finer detail.
+            values[25].clamp(2.0, 8.0),
+            0.0,
+            0.0,
+        ];
         Ok(())
     }
 
@@ -385,8 +392,8 @@ impl ExperimentApp {
     pub fn read_heights(&self) -> js_sys::Promise {
         read_buffer(
             &self.device,
-            self.scene.terrain.gpu(),
-            self.scene.terrain.size(),
+            self.scene.display_terrain.gpu(),
+            self.scene.display_terrain.size(),
         )
     }
 
