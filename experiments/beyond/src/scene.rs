@@ -5,7 +5,7 @@ use belfast::{
     PerspectiveCamera,
 };
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 
 pub const GRID: u32 = 512;
 pub const DROPLETS: u32 = 1024;
@@ -30,7 +30,6 @@ struct ViewUniform {
     window_center: [f32; 4],
     window_size: [f32; 4],
     area_light: [f32; 4],
-    normal_detail: [f32; 4],
     height_detail: [f32; 4],
 }
 
@@ -52,14 +51,10 @@ pub struct Scene {
     env_irradiance: wgpu::Texture,
     env_specular: wgpu::Texture,
     env_sampler: wgpu::Sampler,
-    detail_normal_texture: wgpu::Texture,
     sun_direction: [f32; 3],
     sun_color: [f32; 4],
     sim_group: BindGroup,
     simulation: Vec<Compute>,
-    peak: Buffer,
-    peak_compute: Compute,
-    peak_group: BindGroup,
     view_group: wgpu::BindGroup,
     mesh_pipeline: wgpu::RenderPipeline,
     window_pipeline: wgpu::RenderPipeline,
@@ -96,11 +91,7 @@ pub struct Scene {
     pub window_size: [f32; 4],
     pub area_intensity: f32,
     pub area_shadows: bool,
-    pub directional_shadows: bool,
     pub fast_area_shadows: bool,
-    pub detail_normals: bool,
-    pub normal_intensity: f32,
-    pub normal_uv_scale: f32,
     pub height_detail: [f32; 4],
 }
 
@@ -217,49 +208,49 @@ fn rgba16_texture(
     );
     texture
 }
-fn random_normal_texture(device: &Device) -> wgpu::Texture {
-    const SIZE: u32 = 128;
-    let mut state = 0x6d2b79f5_u32;
+fn noise_height_texture(device: &Device) -> wgpu::Texture {
+    const SIZE: usize = 128;
+    let mut state = 0xa511e9b3_u32;
     let mut random = || {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         state as f32 / u32::MAX as f32 * 2.0 - 1.0
     };
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for _ in 0..SIZE * SIZE {
-        let normal = Vec3::new(random(), random(), 1.0).normalize();
-        rgba.extend_from_slice(&[normal.x, normal.y, normal.z, 1.0]);
+    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let mut heights = vec![0.0; SIZE * SIZE];
+    for (cells, weight) in [(16_usize, 0.85), (32, 0.15)] {
+        let lattice: Vec<f32> = (0..cells * cells).map(|_| random()).collect();
+        let at = |x: usize, y: usize| lattice[(y % cells) * cells + x % cells];
+        for y in 0..SIZE {
+            // Sample texel centers and wrap the lattice so Repeat joins without a seam.
+            let py = (y as f32 + 0.5) * cells as f32 / SIZE as f32;
+            let iy = py.floor() as usize;
+            let v = fade(py.fract());
+            for x in 0..SIZE {
+                let px = (x as f32 + 0.5) * cells as f32 / SIZE as f32;
+                let ix = px.floor() as usize;
+                let u = fade(px.fract());
+                let top = at(ix, iy) * (1.0 - u) + at(ix + 1, iy) * u;
+                let bottom = at(ix, iy + 1) * (1.0 - u) + at(ix + 1, iy + 1) * u;
+                heights[y * SIZE + x] += weight * (top * (1.0 - v) + bottom * v);
+            }
+        }
     }
-    rgba16_texture(device, SIZE, SIZE, &rgba, "MountainDetailNormals")
-}
-fn noise_height_texture(device: &Device) -> wgpu::Texture {
-    const SIZE: u32 = 64;
-    let mut state = 0xa511e9b3_u32;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for _ in 0..SIZE * SIZE {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        let height = state as f32 / u32::MAX as f32 * 2.0 - 1.0;
-        rgba.extend_from_slice(&[height, 0.0, 0.0, 1.0]);
-    }
-    rgba16_texture(device, SIZE, SIZE, &rgba, "MountainNoiseHeight")
+    let rgba: Vec<f32> = heights.into_iter().flat_map(|h| [h, 0.0, 0.0, 1.0]).collect();
+    rgba16_texture(device, SIZE as u32, SIZE as u32, &rgba, "MountainNoiseHeight")
 }
 fn view_bind_group(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
     uniform: &Buffer,
     terrain: &Buffer,
-    peak: &Buffer,
     irradiance: &wgpu::Texture,
     specular: &wgpu::Texture,
-    detail_normals: &wgpu::Texture,
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let irradiance_view = irradiance.create_view(&wgpu::TextureViewDescriptor::default());
     let specular_view = specular.create_view(&wgpu::TextureViewDescriptor::default());
-    let normal_view = detail_normals.create_view(&wgpu::TextureViewDescriptor::default());
     device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("MountainViewGroup"),
         layout,
@@ -277,11 +268,6 @@ fn view_bind_group(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            resource(5, peak),
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: wgpu::BindingResource::TextureView(&normal_view),
             },
         ],
     })
@@ -518,26 +504,6 @@ impl Scene {
             ],
             "MountainHeightDetailGroup",
         );
-        let peak = Buffer::create(device, 16, BufferUsage::storage(), "MountainPeak");
-        let peak_compute = Compute::new(
-            device,
-            &format!(
-                "{}\n{}",
-                include_str!("common.wgsl"),
-                include_str!("peak.wgsl")
-            ),
-            ComputeOptions::new("MountainPeak"),
-        );
-        let peak_group = BindGroup::create(
-            device,
-            &peak_compute.get_bind_group_layout(0),
-            &[
-                resource(0, &view_uniform),
-                resource(1, &display_terrain),
-                resource(2, &peak),
-            ],
-            "MountainPeakGroup",
-        );
         let view_layout = device
             .gpu()
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -556,12 +522,6 @@ impl Scene {
                     texture_entry(2),
                     texture_entry(3),
                     sampler_entry(4),
-                    buffer_entry(
-                        5,
-                        wgpu::ShaderStages::FRAGMENT,
-                        wgpu::BufferBindingType::Storage { read_only: true },
-                    ),
-                    texture_entry(6),
                 ],
             });
         let env_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
@@ -575,16 +535,13 @@ impl Scene {
         let env_irradiance =
             rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainIrradiance");
         let env_specular = rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainSpecular");
-        let detail_normal_texture = random_normal_texture(device);
         let view_group = view_bind_group(
             device,
             &view_layout,
             &view_uniform,
             &display_terrain,
-            &peak,
             &env_irradiance,
             &env_specular,
-            &detail_normal_texture,
             &env_sampler,
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
@@ -777,14 +734,10 @@ impl Scene {
             env_irradiance,
             env_specular,
             env_sampler,
-            detail_normal_texture,
             sun_direction: [0.0, 1.0, 0.0],
             sun_color: [1.0, 1.0, 1.0, 0.0],
             sim_group,
             simulation,
-            peak,
-            peak_compute,
-            peak_group,
             view_group,
             mesh_pipeline,
             window_pipeline,
@@ -821,11 +774,7 @@ impl Scene {
             window_size: [3.6, 2.2, 0.0, 0.0],
             area_intensity: 4.0,
             area_shadows: true,
-            directional_shadows: false,
             fast_area_shadows: true,
-            detail_normals: false,
-            normal_intensity: 0.0,
-            normal_uv_scale: 2.0,
             height_detail: [0.011, 8.0, 0.0, 0.0],
         };
         scene.set_erosion(
@@ -876,10 +825,8 @@ impl Scene {
             &self.view_layout,
             &self.view_uniform,
             &self.display_terrain,
-            &self.peak,
             &self.env_irradiance,
             &self.env_specular,
-            &self.detail_normal_texture,
             &self.env_sampler,
         );
         self.sun_direction = map.sun_direction;
@@ -976,13 +923,7 @@ impl Scene {
                 area_light: [
                     self.area_intensity,
                     if self.area_shadows { 1.0 } else { 0.0 },
-                    if self.directional_shadows { 1.0 } else { 0.0 },
                     if self.fast_area_shadows { 1.0 } else { 0.0 },
-                ],
-                normal_detail: [
-                    if self.detail_normals { self.normal_intensity } else { 0.0 },
-                    self.normal_uv_scale,
-                    0.0,
                     0.0,
                 ],
                 height_detail: self.height_detail,
@@ -1031,16 +972,7 @@ impl Scene {
             );
             self.last_height_detail = Some(self.height_detail);
         }
-        if self.directional_shadows && self.area_shadows && self.area_intensity > 0.0 {
-            self.peak_compute.run(
-                &mut encoder,
-                Some(&self.peak_group),
-                [1, 1, 1],
-                None,
-            );
-        }
         let fast_area_shadows = self.fast_area_shadows
-            && !self.directional_shadows
             && self.area_shadows
             && self.area_intensity > 0.0;
         if fast_area_shadows {

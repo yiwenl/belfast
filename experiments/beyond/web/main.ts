@@ -44,9 +44,6 @@ const values = {
   metallic: 0,
   shadows: false,
   meshColor: "#999999",
-  detailNormals: false,
-  normalIntensity: 0,
-  normalUvScale: 2,
   detailHeight: true,
   heightIntensity: 0.011,
   heightUvScale: 8,
@@ -57,7 +54,6 @@ const values = {
   windowHeight: 2.2,
   areaIntensity: 4,
   areaShadows: true,
-  directionalShadows: false,
   fastAreaShadows: true,
   heightmap: false,
   debugView: 0,
@@ -116,11 +112,7 @@ function applyView() {
       (mesh & 255) / 255,
       values.areaIntensity,
       +values.areaShadows,
-      +values.directionalShadows,
       +values.fastAreaShadows,
-      +values.detailNormals,
-      values.normalIntensity,
-      values.normalUvScale,
       +values.detailHeight,
       values.heightIntensity,
       values.heightUvScale,
@@ -219,15 +211,9 @@ function createPane() {
     .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
     .on("change", applyView);
   aperture.addBinding(values, "areaShadows", { label: "Light shadows" }).on("change", applyView);
-  const fastAreaShadows = aperture
+  aperture
     .addBinding(values, "fastAreaShadows", { label: "Fast area shadows" })
     .on("change", applyView);
-  aperture
-    .addBinding(values, "directionalShadows", { label: "Directional shadows" })
-    .on("change", () => {
-      fastAreaShadows.disabled = values.directionalShadows;
-      applyView();
-    });
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];
@@ -312,14 +298,6 @@ function createPane() {
     lighting.addBinding(values, key, { label, min, max, step }).on("change", applyView);
   lighting.addBinding(values, "meshColor", { label: "Material color" }).on("change", applyView);
   lighting.addBinding(values, "shadows", { label: "HDR shadows" }).on("change", applyView);
-  const normals = lighting.addFolder({ title: "Normal map", expanded: true });
-  normals.addBinding(values, "detailNormals", { label: "Enabled" }).on("change", applyView);
-  normals
-    .addBinding(values, "normalIntensity", { label: "Intensity", min: 0, max: 1, step: 0.01 })
-    .on("change", applyView);
-  normals
-    .addBinding(values, "normalUvScale", { label: "UV scale", min: 0.1, max: 16, step: 0.1 })
-    .on("change", applyView);
 
   const camera = pane.addFolder({ title: "Camera", expanded: false });
   const projection = camera.addBinding(values, "orthographic", { label: "Orthographic" });

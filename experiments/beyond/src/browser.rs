@@ -246,7 +246,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 26 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 22 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -270,15 +270,11 @@ impl ExperimentApp {
         ];
         self.scene.area_intensity = values[16].clamp(0.0, 20.0);
         self.scene.area_shadows = values[17] > 0.5;
-        self.scene.directional_shadows = values[18] > 0.5;
-        self.scene.fast_area_shadows = values[19] > 0.5;
-        self.scene.detail_normals = values[20] > 0.5;
-        self.scene.normal_intensity = values[21].clamp(0.0, 1.0);
-        self.scene.normal_uv_scale = values[22].clamp(0.1, 16.0);
+        self.scene.fast_area_shadows = values[18] > 0.5;
         self.scene.height_detail = [
-            if values[23] > 0.5 { values[24].clamp(0.0, 0.02) } else { 0.0 },
-            // shortcut: at eight repeats noise reaches the grid spacing; increase mesh resolution for finer detail.
-            values[25].clamp(2.0, 8.0),
+            if values[19] > 0.5 { values[20].clamp(0.0, 0.02) } else { 0.0 },
+            // shortcut: the mesh limits fine noise at high UV scales; increase mesh resolution for finer detail.
+            values[21].clamp(2.0, 8.0),
             0.0,
             0.0,
         ];

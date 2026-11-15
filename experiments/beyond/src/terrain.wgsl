@@ -23,13 +23,9 @@ fn pbr_output(color: vec3<f32>) -> vec3<f32> {
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
     let depth_tolerance = max(fwidth(in.position.z) * 2.0, 0.00001);
-    let normal_uv = in.grid_position / (view.grid.x - 1.0) * view.normal_detail.y;
-    let normal_texel = normal_uv * vec2<f32>(textureDimensions(detail_normal_map));
-    let grain_footprint = max(length(dpdx(normal_texel)), length(dpdy(normal_texel)));
     if (in.world_position.z >= view.window_center.z) {
-        let geometric_normal = normal_at(in.grid_position);
-        let normal = terrain_shading_normal(geometric_normal, normal_texel, grain_footprint);
-        var lit = window_light(normal, geometric_normal, in.world_position, in.position.xyz, depth_tolerance);
+        let normal = normal_at(in.grid_position);
+        var lit = window_light(normal, in.world_position, in.position.xyz, depth_tolerance);
         let gap = in.world_position.z - view.window_center.z;
         let margin = view.window_size.xy * 0.5 - abs(in.world_position.xy - view.window_center.xy);
         let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, min(margin.x, margin.y));
@@ -43,7 +39,7 @@ fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
     }
     // Rear terrain outside the aperture stays black and still writes depth.
     if (!through_window(in.world_position)) { return vec4(0.0, 0.0, 0.0, 1.0); }
-    let normal = terrain_shading_normal(normal_at(in.grid_position), normal_texel, grain_footprint);
+    let normal = normal_at(in.grid_position);
     return vec4(pbr_output(pbr(normal, in.world_position)), 1.0);
 }
 @vertex
