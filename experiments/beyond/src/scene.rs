@@ -50,6 +50,9 @@ pub struct Scene {
     sun_color: [f32; 4],
     sim_group: BindGroup,
     simulation: Vec<Compute>,
+    peak: Buffer,
+    peak_compute: Compute,
+    peak_group: BindGroup,
     view_group: wgpu::BindGroup,
     mesh_pipeline: wgpu::RenderPipeline,
     window_pipeline: wgpu::RenderPipeline,
@@ -79,6 +82,7 @@ pub struct Scene {
     pub window_size: [f32; 4],
     pub area_intensity: f32,
     pub area_shadows: bool,
+    pub directional_shadows: bool,
 }
 
 fn buffer_entry(
@@ -199,6 +203,7 @@ fn view_bind_group(
     layout: &wgpu::BindGroupLayout,
     uniform: &Buffer,
     terrain: &Buffer,
+    peak: &Buffer,
     irradiance: &wgpu::Texture,
     specular: &wgpu::Texture,
     sampler: &wgpu::Sampler,
@@ -223,6 +228,7 @@ fn view_bind_group(
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
+            resource(5, peak),
         ],
     })
 }
@@ -375,6 +381,26 @@ impl Scene {
             )
         })
         .collect();
+        let peak = Buffer::create(device, 16, BufferUsage::storage(), "MountainPeak");
+        let peak_compute = Compute::new(
+            device,
+            &format!(
+                "{}\n{}",
+                include_str!("common.wgsl"),
+                include_str!("peak.wgsl")
+            ),
+            ComputeOptions::new("MountainPeak"),
+        );
+        let peak_group = BindGroup::create(
+            device,
+            &peak_compute.get_bind_group_layout(0),
+            &[
+                resource(0, &view_uniform),
+                resource(1, &terrain),
+                resource(2, &peak),
+            ],
+            "MountainPeakGroup",
+        );
         let view_layout = device
             .gpu()
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -393,6 +419,11 @@ impl Scene {
                     texture_entry(2),
                     texture_entry(3),
                     sampler_entry(4),
+                    buffer_entry(
+                        5,
+                        wgpu::ShaderStages::FRAGMENT,
+                        wgpu::BufferBindingType::Storage { read_only: true },
+                    ),
                 ],
             });
         let env_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
@@ -411,6 +442,7 @@ impl Scene {
             &view_layout,
             &view_uniform,
             &terrain,
+            &peak,
             &env_irradiance,
             &env_specular,
             &env_sampler,
@@ -522,6 +554,9 @@ impl Scene {
             sun_color: [1.0, 1.0, 1.0, 0.0],
             sim_group,
             simulation,
+            peak,
+            peak_compute,
+            peak_group,
             view_group,
             mesh_pipeline,
             window_pipeline,
@@ -551,6 +586,7 @@ impl Scene {
             window_size: [3.6, 2.2, 0.0, 0.0],
             area_intensity: 4.0,
             area_shadows: true,
+            directional_shadows: true,
         };
         scene.set_erosion(
             device,
@@ -599,6 +635,7 @@ impl Scene {
             &self.view_layout,
             &self.view_uniform,
             &self.terrain,
+            &self.peak,
             &self.env_irradiance,
             &self.env_specular,
             &self.env_sampler,
@@ -695,7 +732,7 @@ impl Scene {
                 area_light: [
                     self.area_intensity,
                     if self.area_shadows { 1.0 } else { 0.0 },
-                    0.0,
+                    if self.directional_shadows { 1.0 } else { 0.0 },
                     0.0,
                 ],
             }],
@@ -734,6 +771,14 @@ impl Scene {
             }
         }
         self.steps += count;
+        if self.directional_shadows && self.area_shadows && self.area_intensity > 0.0 {
+            self.peak_compute.run(
+                &mut encoder,
+                Some(&self.peak_group),
+                [1, 1, 1],
+                None,
+            );
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BeyondWindowScene"),

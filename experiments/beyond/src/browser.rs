@@ -246,7 +246,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 18 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 19 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -270,6 +270,7 @@ impl ExperimentApp {
         ];
         self.scene.area_intensity = values[16].clamp(0.0, 20.0);
         self.scene.area_shadows = values[17] > 0.5;
+        self.scene.directional_shadows = values[18] > 0.5;
         Ok(())
     }
 

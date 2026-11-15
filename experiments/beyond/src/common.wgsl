@@ -12,7 +12,7 @@ struct View {
     surface: vec4<f32>, // roughness, metallic, environment strength, shadows
     window_center: vec4<f32>,
     window_size: vec4<f32>, // width and height in world units
-    area_light: vec4<f32>, // emitted radiance, terrain shadows
+    area_light: vec4<f32>, // emitted radiance, terrain shadows, directional shadow mode
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> heights: array<vec4<f32>>;

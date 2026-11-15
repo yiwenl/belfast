@@ -23,7 +23,18 @@ fn pbr_output(color: vec3<f32>) -> vec3<f32> {
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
     if (in.world_position.z >= view.window_center.z) {
-        return vec4(pbr_output(window_light(normal_at(in.grid_position), in.world_position)), 1.0);
+        let normal = normal_at(in.grid_position);
+        var lit = window_light(normal, in.world_position);
+        let gap = in.world_position.z - view.window_center.z;
+        let margin = view.window_size.xy * 0.5 - abs(in.world_position.xy - view.window_center.xy);
+        let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, min(margin.x, margin.y));
+        let camera_side = view.eye.z - view.window_center.z * view.eye.w;
+        if (camera_side > 0.00001 && blend_depth > 0.0 && gap < blend_depth && view.area_light.x > 0.0) {
+            // Match the rear at the crossing; taper the transition to zero at the aperture edges.
+            let blend = (1.0 - smoothstep(0.0, blend_depth, gap)) * smoothstep(0.0, 1.0, view.area_light.x);
+            lit = mix(lit, pbr(normal, in.world_position), blend);
+        }
+        return vec4(pbr_output(lit), 1.0);
     }
     // Rear terrain outside the aperture stays black and still writes depth.
     if (!through_window(in.world_position)) { return vec4(0.0, 0.0, 0.0, 1.0); }

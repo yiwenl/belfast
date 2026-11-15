@@ -51,6 +51,7 @@ const values = {
   windowHeight: 2.2,
   areaIntensity: 4,
   areaShadows: true,
+  directionalShadows: true,
   heightmap: false,
   debugView: 0,
   debugGain: 1.6,
@@ -107,6 +108,7 @@ function applyView() {
       (mesh & 255) / 255,
       values.areaIntensity,
       +values.areaShadows,
+      +values.directionalShadows,
     ]),
   );
   app?.setPaused(values.paused);
@@ -202,6 +204,9 @@ function createPane() {
     .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
     .on("change", applyView);
   aperture.addBinding(values, "areaShadows", { label: "Light shadows" }).on("change", applyView);
+  aperture
+    .addBinding(values, "directionalShadows", { label: "Directional shadows" })
+    .on("change", applyView);
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];
