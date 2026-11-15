@@ -5,7 +5,7 @@ use belfast::{
     PerspectiveCamera,
 };
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 
 pub const GRID: u32 = 512;
 pub const DROPLETS: u32 = 1024;
@@ -30,6 +30,7 @@ struct ViewUniform {
     window_center: [f32; 4],
     window_size: [f32; 4],
     area_light: [f32; 4],
+    normal_detail: [f32; 4],
 }
 
 pub struct Scene {
@@ -46,6 +47,7 @@ pub struct Scene {
     env_irradiance: wgpu::Texture,
     env_specular: wgpu::Texture,
     env_sampler: wgpu::Sampler,
+    detail_normal_texture: wgpu::Texture,
     sun_direction: [f32; 3],
     sun_color: [f32; 4],
     sim_group: BindGroup,
@@ -91,6 +93,9 @@ pub struct Scene {
     pub area_shadows: bool,
     pub directional_shadows: bool,
     pub fast_area_shadows: bool,
+    pub detail_normals: bool,
+    pub normal_intensity: f32,
+    pub normal_uv_scale: f32,
 }
 
 fn buffer_entry(
@@ -206,6 +211,22 @@ fn rgba16_texture(
     );
     texture
 }
+fn random_normal_texture(device: &Device) -> wgpu::Texture {
+    const SIZE: u32 = 128;
+    let mut state = 0x6d2b79f5_u32;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as f32 / u32::MAX as f32 * 2.0 - 1.0
+    };
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for _ in 0..SIZE * SIZE {
+        let normal = Vec3::new(random(), random(), 1.0).normalize();
+        rgba.extend_from_slice(&[normal.x, normal.y, normal.z, 1.0]);
+    }
+    rgba16_texture(device, SIZE, SIZE, &rgba, "MountainDetailNormals")
+}
 fn view_bind_group(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
@@ -214,10 +235,12 @@ fn view_bind_group(
     peak: &Buffer,
     irradiance: &wgpu::Texture,
     specular: &wgpu::Texture,
+    detail_normals: &wgpu::Texture,
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let irradiance_view = irradiance.create_view(&wgpu::TextureViewDescriptor::default());
     let specular_view = specular.create_view(&wgpu::TextureViewDescriptor::default());
+    let normal_view = detail_normals.create_view(&wgpu::TextureViewDescriptor::default());
     device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("MountainViewGroup"),
         layout,
@@ -237,6 +260,10 @@ fn view_bind_group(
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
             resource(5, peak),
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&normal_view),
+            },
         ],
     })
 }
@@ -472,6 +499,7 @@ impl Scene {
                         wgpu::ShaderStages::FRAGMENT,
                         wgpu::BufferBindingType::Storage { read_only: true },
                     ),
+                    texture_entry(6),
                 ],
             });
         let env_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
@@ -485,6 +513,7 @@ impl Scene {
         let env_irradiance =
             rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainIrradiance");
         let env_specular = rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainSpecular");
+        let detail_normal_texture = random_normal_texture(device);
         let view_group = view_bind_group(
             device,
             &view_layout,
@@ -493,6 +522,7 @@ impl Scene {
             &peak,
             &env_irradiance,
             &env_specular,
+            &detail_normal_texture,
             &env_sampler,
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
@@ -657,7 +687,7 @@ impl Scene {
         let mut camera = PerspectiveCamera::new(42.0_f32.to_radians(), 1.0, 0.1, 100.0);
         let mut control = OrbitalControl::new(OrbitalControlOptions {
             center: [0.0, 1.0, 0.0],
-            radius: 20.0,
+            radius: 28.0,
             min_radius: 6.0,
             max_radius: 40.0,
             rotate_sensitivity: 0.006,
@@ -671,7 +701,7 @@ impl Scene {
             camera,
             control,
             orthographic: true,
-            ortho_bound: 5.2,
+            ortho_bound: 7.2,
             skeleton: SkeletonInput::default(),
             terrain,
             droplets,
@@ -681,6 +711,7 @@ impl Scene {
             env_irradiance,
             env_specular,
             env_sampler,
+            detail_normal_texture,
             sun_direction: [0.0, 1.0, 0.0],
             sun_color: [1.0, 1.0, 1.0, 0.0],
             sim_group,
@@ -719,13 +750,16 @@ impl Scene {
             env_gain: 1.0,
             metallic: 0.0,
             mesh_color: [0.6, 0.6, 0.6, 1.0],
-            shadows: true,
+            shadows: false,
             window_center: [0.0, 1.5, 0.0, 0.0],
             window_size: [3.6, 2.2, 0.0, 0.0],
             area_intensity: 4.0,
             area_shadows: true,
             directional_shadows: false,
             fast_area_shadows: true,
+            detail_normals: false,
+            normal_intensity: 0.0,
+            normal_uv_scale: 2.0,
         };
         scene.set_erosion(
             device,
@@ -777,6 +811,7 @@ impl Scene {
             &self.peak,
             &self.env_irradiance,
             &self.env_specular,
+            &self.detail_normal_texture,
             &self.env_sampler,
         );
         self.sun_direction = map.sun_direction;
@@ -875,6 +910,12 @@ impl Scene {
                     if self.area_shadows { 1.0 } else { 0.0 },
                     if self.directional_shadows { 1.0 } else { 0.0 },
                     if self.fast_area_shadows { 1.0 } else { 0.0 },
+                ],
+                normal_detail: [
+                    if self.detail_normals { self.normal_intensity } else { 0.0 },
+                    self.normal_uv_scale,
+                    0.0,
+                    0.0,
                 ],
             }],
             0,

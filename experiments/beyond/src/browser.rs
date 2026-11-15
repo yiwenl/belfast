@@ -246,7 +246,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 20 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 23 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -272,6 +272,9 @@ impl ExperimentApp {
         self.scene.area_shadows = values[17] > 0.5;
         self.scene.directional_shadows = values[18] > 0.5;
         self.scene.fast_area_shadows = values[19] > 0.5;
+        self.scene.detail_normals = values[20] > 0.5;
+        self.scene.normal_intensity = values[21].clamp(0.0, 1.0);
+        self.scene.normal_uv_scale = values[22].clamp(0.1, 16.0);
         Ok(())
     }
 
@@ -365,7 +368,7 @@ impl ExperimentApp {
     pub fn reset_camera(&mut self) -> Result<(), JsValue> {
         self.scene.control = belfast::OrbitalControl::new(belfast::OrbitalControlOptions {
             center: [0.0, 1.0, 0.0],
-            radius: 20.0,
+            radius: 28.0,
             min_radius: 6.0,
             max_radius: 40.0,
             rotate_sensitivity: 0.006,
@@ -373,8 +376,8 @@ impl ExperimentApp {
         })
         .map_err(js_error)?;
         self.scene.control.set_min_pitch(0.0);
-        self.set_camera(0.0, 12.0, 20.0);
-        self.set_projection(self.scene.orthographic, 42.0, 5.2)?;
+        self.set_camera(0.0, 12.0, 28.0);
+        self.set_projection(self.scene.orthographic, 42.0, 7.2)?;
         Ok(())
     }
 

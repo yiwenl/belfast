@@ -14,18 +14,24 @@ Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; 
 
 The original seeded 512 × 512 height field, mountain layouts, noise and hydraulic erosion are unchanged. A single terrain mesh spans 12 world units. The initial ridge direction is −145° so the range crosses the window plane with its lower end toward the default camera (+Z).
 
+The default lateral range uses height 2.8, ridge width 0.5, scale 1, rounding 0.12, three branch levels, surface noise 0.095 and noise floor 0.1. The default seed is `oo5LHunWmoo38jN9U9xxhSXT4fqVj62cmvqB7SrLUMYTjzLEMnD`; a seed in the URL takes precedence.
+
 The window is an upright XY rectangle: width along X, height along Y, fixed normal toward +Z. Its default center is (0, 1.5, 0), width 3.6 and height 2.2. Width, height and position update live without regenerating the terrain.
 
 - Foreground terrain (`z >= window Z`) receives the window's white rectangular area light and still occludes the window, including outside its screen-space outline. A short transition inside the aperture blends into the rear HDR at the crossing; the remaining foreground receives only the area light.
 - Rear terrain is HDR-lit only when the camera ray crosses the aperture. Everything outside it stays black.
 - The aperture background is white and does not write depth, so rear mountains remain visible over it.
 - The aperture is single-sided: it closes when viewed from the -Z side.
-- Perspective and orthographic cameras share the same world-space aperture. The default is orthographic, looking from +Z at 12° elevation.
+- Perspective and orthographic cameras share the same world-space aperture. The default is orthographic, looking from +Z at 12° elevation, with distance 28 and vertical bounds ±7.2. Reset camera restores this wider framing.
 - Terrain back faces are culled in the color and depth passes. Camera elevation is limited to 0° or above for both pointer dragging and panel controls, including after a camera reset.
 
 The area light reads the same window position and dimensions, emits toward +Z, and uses the terrain's shared material color, roughness and metallic values. Its intensity defaults to 4; setting it to zero restores the black foreground from stage one. Window visibility and the rear HDR are independent of this intensity.
 
 Lighting uses 4 × 4 samples in projected angle space, weighted by their solid-angle Jacobian, with diffuse/GGX reflection. These samples follow the emitter's angular extent as the terrain approaches the window, avoiding the near-plane loss of light.
+
+**Normal map** adds fixed random pixel normals to both the foreground area lighting and rear HDR, including the transition at the window. A 128 × 128 texture is generated once from a fixed seed, stores signed tangent-space normals in linear `Rgba16Float`, and repeats in terrain XZ coordinates. Each texel tilts the existing surface normal; it does not displace the terrain or add micro-shadow rays. It starts disabled, with intensity 0 and UV scale 2. UV scale controls repetitions across the terrain's 0–1 UV range: higher values make grains smaller. Setting intensity to zero or disabling the toggle restores the original shading normal. HDR shadows also start disabled.
+
+Grains retain crisp texel boundaries nearby and fade out as the screen footprint grows from 0.5 to 1.5 grains per pixel, reducing distant shimmer without temporal accumulation. Shadow-ray offsets, the half-resolution shadow normals and edge-aware reconstruction all keep the original terrain normal. Larger strengths can exaggerate facets, and the XZ projection stretches grains along steep slopes.
 
 **Fast area shadows** is on by default, with **Directional shadows** off. It traces eight shadow rays (4 × 2 angular samples, up to 32 height-field steps each) at half the canvas width and height. Depth passes at both resolutions exclude hidden terrain before expensive shading. The eight visibility results and surface normals are stored separately from the lighting; four neighboring shadow pixels are combined using depth and normal agreement at full resolution. The original 16 light samples remain, each sharing a shadow result with one neighboring row.
 
@@ -46,7 +52,7 @@ SVG, paper preview, ink layers, mesh contours, the solid base and the old line-l
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution), and **Directional shadows** (on: directional, off: area-light shadows). All update live without restarting erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
-- **Material & HDR:** material color, roughness and metallic apply to both sides. HDR brightness/orientation and **HDR shadows** affect the rear terrain and the short transition at the aperture.
+- **Material & HDR:** material color, roughness and metallic apply to both sides. **Normal map → Enabled**, **Intensity** (0–1) and **UV scale** (0.1–16) update the surface detail live. HDR brightness/orientation and **HDR shadows** affect the rear terrain and the short transition at the aperture.
 - **Camera:** orbit, elevation (minimum 0°), projection, distance/bounds and reset. Drag to orbit, Shift + drag to pan, scroll to zoom.
 - **Height map:** initial/current terrain selection and optional channel overlay.
 - **Save PNG / Cmd+S / Ctrl+S:** capture the rendered canvas without the controls.

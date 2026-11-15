@@ -13,6 +13,7 @@ struct View {
     window_center: vec4<f32>,
     window_size: vec4<f32>, // width and height in world units
     area_light: vec4<f32>, // emitted radiance, terrain shadows, directional mode, fast area shadows
+    normal_detail: vec4<f32>, // intensity (zero disables), UV repeat scale
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> heights: array<vec4<f32>>;

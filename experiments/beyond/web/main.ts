@@ -14,12 +14,12 @@ const values = {
   seed: url.searchParams.get("seed") || DEFAULT_HASH,
   rangeMode: 0,
   height: 2.8,
-  width: 0.34,
+  width: 0.5,
   rounding: 0.12,
   levels: 3,
   direction: -145,
-  noise: 0.12,
-  noiseFloor: 0.18,
+  noise: 0.095,
+  noiseFloor: 0.1,
   scale: 1,
   inertia: 0.15,
   capacity: 5,
@@ -42,8 +42,11 @@ const values = {
   roughness: 1,
   envGain: 1,
   metallic: 0,
-  shadows: true,
+  shadows: false,
   meshColor: "#999999",
+  detailNormals: false,
+  normalIntensity: 0,
+  normalUvScale: 2,
   windowX: 0,
   windowY: 1.5,
   windowZ: 0,
@@ -58,10 +61,10 @@ const values = {
   debugGain: 1.6,
   yaw: 0,
   pitch: 12,
-  distance: 20,
+  distance: 28,
   orthographic: true,
   fov: 42,
-  orthoBound: 5.2,
+  orthoBound: 7.2,
 };
 let app: ExperimentApp | undefined;
 let pane: Pane | undefined;
@@ -111,6 +114,9 @@ function applyView() {
       +values.areaShadows,
       +values.directionalShadows,
       +values.fastAreaShadows,
+      +values.detailNormals,
+      values.normalIntensity,
+      values.normalUvScale,
     ]),
   );
   app?.setPaused(values.paused);
@@ -290,6 +296,14 @@ function createPane() {
     lighting.addBinding(values, key, { label, min, max, step }).on("change", applyView);
   lighting.addBinding(values, "meshColor", { label: "Material color" }).on("change", applyView);
   lighting.addBinding(values, "shadows", { label: "HDR shadows" }).on("change", applyView);
+  const normals = lighting.addFolder({ title: "Normal map", expanded: true });
+  normals.addBinding(values, "detailNormals", { label: "Enabled" }).on("change", applyView);
+  normals
+    .addBinding(values, "normalIntensity", { label: "Intensity", min: 0, max: 1, step: 0.01 })
+    .on("change", applyView);
+  normals
+    .addBinding(values, "normalUvScale", { label: "UV scale", min: 0.1, max: 16, step: 0.1 })
+    .on("change", applyView);
 
   const camera = pane.addFolder({ title: "Camera", expanded: false });
   const projection = camera.addBinding(values, "orthographic", { label: "Orthographic" });
@@ -335,7 +349,7 @@ function createPane() {
     applyProjection();
   });
   camera.addButton({ title: "Reset camera" }).on("click", () => {
-    Object.assign(values, { yaw: 0, pitch: 12, distance: 20, fov: 42, orthoBound: 5.2 });
+    Object.assign(values, { yaw: 0, pitch: 12, distance: 28, fov: 42, orthoBound: 7.2 });
     app?.resetCamera();
     pane?.refresh();
   });

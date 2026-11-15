@@ -2,6 +2,21 @@
 @group(0) @binding(3) var env_specular: texture_2d<f32>;
 @group(0) @binding(4) var env_sampler: sampler;
 @group(0) @binding(5) var<storage, read> mountain_peak: vec4<f32>;
+@group(0) @binding(6) var detail_normal_map: texture_2d<f32>;
+
+fn terrain_shading_normal(geometric_normal: vec3<f32>, texel_position: vec2<f32>, footprint: f32) -> vec3<f32> {
+    // Fade subpixel grains before nearest-texel sampling can turn them into flickering noise.
+    let intensity = view.normal_detail.x * (1.0 - smoothstep(0.5, 1.5, footprint));
+    if (intensity <= 0.0) { return geometric_normal; }
+    let size = vec2<i32>(textureDimensions(detail_normal_map));
+    let cell = vec2<i32>(floor(texel_position));
+    let texel = ((cell % size) + size) % size;
+    let detail = textureLoad(detail_normal_map, texel, 0).xyz;
+    let tangent = normalize(vec3(geometric_normal.y, -geometric_normal.x, 0.0));
+    let bitangent = cross(tangent, geometric_normal);
+    let slope = detail.xy / max(detail.z, 0.001);
+    return normalize(geometric_normal + intensity * (tangent * slope.x + bitangent * slope.y));
+}
 
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
@@ -107,15 +122,16 @@ fn window_light_brdf(normal: vec3<f32>, view_dir: vec3<f32>, light_dir: vec3<f32
     return diffuse + specular;
 }
 
-fn window_light(normal: vec3<f32>, position: vec3<f32>, pixel: vec3<f32>, depth_tolerance: f32) -> vec3<f32> {
+fn window_light(normal: vec3<f32>, geometric_normal: vec3<f32>, position: vec3<f32>,
+    pixel: vec3<f32>, depth_tolerance: f32) -> vec3<f32> {
     if (view.area_light.x <= 0.0 || position.z < view.window_center.z) { return vec3(0.0); }
     if (view.area_light.y > 0.5 && view.area_light.z > 0.5) {
-        if (directional_window_visibility(position, normal) == 0.0) { return vec3(0.0); }
+        if (directional_window_visibility(position, geometric_normal) == 0.0) { return vec3(0.0); }
     }
     let fast_shadows = view.area_light.y > 0.5 && view.area_light.z < 0.5 && view.area_light.w > 0.5;
     var shadow_samples: array<f32, 8>;
     if (fast_shadows) {
-        shadow_samples = filtered_area_shadows(pixel, depth_tolerance, normal, position);
+        shadow_samples = filtered_area_shadows(pixel, depth_tolerance, geometric_normal, position);
     }
     let view_dir = normalize(view.eye.xyz - position * view.eye.w);
     let albedo = srgb_to_linear(view.mesh_color.rgb);
@@ -142,7 +158,7 @@ fn window_light(normal: vec3<f32>, position: vec3<f32>, pixel: vec3<f32>, depth_
             // Each of the 4x2 shadow rays covers two rows of the original 4x4 light samples.
             visibility = shadow_samples[sample % 4u + (sample / 8u) * 4u];
         } else if (view.area_light.z < 0.5) {
-            visibility = window_light_visibility(receiver, normal, emitter);
+            visibility = window_light_visibility(receiver, geometric_normal, emitter);
         }
         if (visibility == 0.0) { continue; }
         // Jacobian from the two projected angles to solid angle, including emitter foreshortening.
