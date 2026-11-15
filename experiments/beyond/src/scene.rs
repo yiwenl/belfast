@@ -1,0 +1,783 @@
+use crate::input::SkeletonInput;
+use belfast::{
+    rotation_from_to, BelfastResult, BindGroup, Buffer, BufferUsage, Compute, ComputeOptions,
+    Device, EnvironmentMap, OrbitalControl, OrbitalControlOptions, OrthographicCamera,
+    PerspectiveCamera,
+};
+use bytemuck::{Pod, Zeroable};
+use glam::Mat4;
+
+pub const GRID: u32 = 512;
+pub const DROPLETS: u32 = 1024;
+const WORLD: f32 = 12.0;
+const MSAA_SAMPLES: u32 = 4;
+const SURFACE_VERTICES: u32 = (GRID - 1) * (GRID - 1) * 6;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ViewUniform {
+    matrix: [f32; 16],
+    eye: [f32; 4],
+    light: [f32; 4],
+    grid: [f32; 4],
+    screen: [f32; 4],
+    mesh_color: [f32; 4],
+    env_x: [f32; 4],
+    env_y: [f32; 4],
+    env_z: [f32; 4],
+    sun_color: [f32; 4],
+    surface: [f32; 4],
+    window_center: [f32; 4],
+    window_size: [f32; 4],
+    area_light: [f32; 4],
+}
+
+pub struct Scene {
+    pub camera: PerspectiveCamera,
+    pub control: OrbitalControl,
+    pub orthographic: bool,
+    pub ortho_bound: f32,
+    pub skeleton: SkeletonInput,
+    pub terrain: Buffer,
+    droplets: Buffer,
+    sim_uniform: Buffer,
+    view_uniform: Buffer,
+    view_layout: wgpu::BindGroupLayout,
+    env_irradiance: wgpu::Texture,
+    env_specular: wgpu::Texture,
+    env_sampler: wgpu::Sampler,
+    sun_direction: [f32; 3],
+    sun_color: [f32; 4],
+    sim_group: BindGroup,
+    simulation: Vec<Compute>,
+    view_group: wgpu::BindGroup,
+    mesh_pipeline: wgpu::RenderPipeline,
+    window_pipeline: wgpu::RenderPipeline,
+    debug_pipeline: wgpu::RenderPipeline,
+    msaa_color: wgpu::TextureView,
+    msaa_depth: wgpu::TextureView,
+    width: u32,
+    height: u32,
+    pub steps: u32,
+    pub paused: bool,
+    pub step_limit: u32,
+    pub steps_per_frame: u32,
+    single_steps: u32,
+    pub show_heightmap: bool,
+    pub show_initial: bool,
+    pub debug_mode: f32,
+    pub debug_gain: f32,
+    pub terrain_height: f32,
+    pub light_yaw: f32,
+    pub light_pitch: f32,
+    pub roughness: f32,
+    pub env_gain: f32,
+    pub metallic: f32,
+    pub mesh_color: [f32; 4],
+    pub shadows: bool,
+    pub window_center: [f32; 4],
+    pub window_size: [f32; 4],
+    pub area_intensity: f32,
+    pub area_shadows: bool,
+}
+
+fn buffer_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    ty: wgpu::BufferBindingType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+fn resource(binding: u32, buffer: &Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buffer.gpu().as_entire_binding(),
+    }
+}
+fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    }
+}
+fn half_bits(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let mantissa = bits & 0x7fffff;
+    if exponent <= 0 {
+        if exponent < -10 {
+            return sign;
+        }
+        return sign | (((mantissa | 0x800000) >> (1 - exponent)) >> 13) as u16;
+    }
+    if exponent >= 31 {
+        return sign | 0x7bff;
+    }
+    sign | ((exponent as u16) << 10) | ((mantissa >> 13) as u16)
+}
+fn rgba16_texture(
+    device: &Device,
+    width: u32,
+    height: u32,
+    rgba: &[f32],
+    label: &str,
+) -> wgpu::Texture {
+    let texture = device.gpu().create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let row_bytes = (width * 8).div_ceil(256) * 256;
+    let mut packed = vec![0_u8; row_bytes as usize * height as usize];
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let source = (y * width as usize + x) * 4;
+            let destination = y * row_bytes as usize + x * 8;
+            for channel in 0..4 {
+                let bits = half_bits(rgba[source + channel]);
+                packed[destination + channel * 2] = bits as u8;
+                packed[destination + channel * 2 + 1] = (bits >> 8) as u8;
+            }
+        }
+    }
+    device.queue().write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &packed,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row_bytes),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    texture
+}
+fn view_bind_group(
+    device: &Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &Buffer,
+    terrain: &Buffer,
+    irradiance: &wgpu::Texture,
+    specular: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let irradiance_view = irradiance.create_view(&wgpu::TextureViewDescriptor::default());
+    let specular_view = specular.create_view(&wgpu::TextureViewDescriptor::default());
+    device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("MountainViewGroup"),
+        layout,
+        entries: &[
+            resource(0, uniform),
+            resource(1, terrain),
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&irradiance_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&specular_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+fn depth_view(device: &Device, width: u32, height: u32, samples: u32) -> wgpu::TextureView {
+    device
+        .gpu()
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("MountainCameraDepth"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: samples,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+fn msaa_color(device: &Device, width: u32, height: u32) -> wgpu::TextureView {
+    device
+        .gpu()
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("MountainMultisampleColor"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLES,
+            dimension: wgpu::TextureDimension::D2,
+            format: device.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+impl Scene {
+    pub fn new(device: &Device) -> BelfastResult<Self> {
+        let terrain = Buffer::create(
+            device,
+            u64::from(GRID * GRID) * 16,
+            BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC,
+            "MountainHeightfield",
+        );
+        let droplets = Buffer::create(
+            device,
+            u64::from(DROPLETS) * 64,
+            BufferUsage::storage(),
+            "MountainDroplets",
+        );
+        let exchanges = Buffer::create(
+            device,
+            u64::from(GRID * GRID) * 16,
+            BufferUsage::storage(),
+            "MountainExchanges",
+        );
+        let soil_flow = Buffer::create(
+            device,
+            u64::from(GRID * GRID) * 16,
+            BufferUsage::storage(),
+            "MountainSoilFlow",
+        );
+        let sim_uniform = Buffer::create(
+            device,
+            64,
+            BufferUsage::uniform(),
+            "MountainErosionSettings",
+        );
+        let view_uniform = Buffer::create(
+            device,
+            std::mem::size_of::<ViewUniform>() as u64,
+            BufferUsage::uniform(),
+            "MountainView",
+        );
+        let sim_layout = device
+            .gpu()
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("MountainSimulationLayout"),
+                entries: &[
+                    buffer_entry(
+                        0,
+                        wgpu::ShaderStages::COMPUTE,
+                        wgpu::BufferBindingType::Uniform,
+                    ),
+                    buffer_entry(
+                        1,
+                        wgpu::ShaderStages::COMPUTE,
+                        wgpu::BufferBindingType::Storage { read_only: false },
+                    ),
+                    buffer_entry(
+                        2,
+                        wgpu::ShaderStages::COMPUTE,
+                        wgpu::BufferBindingType::Storage { read_only: false },
+                    ),
+                    buffer_entry(
+                        3,
+                        wgpu::ShaderStages::COMPUTE,
+                        wgpu::BufferBindingType::Storage { read_only: false },
+                    ),
+                    buffer_entry(
+                        4,
+                        wgpu::ShaderStages::COMPUTE,
+                        wgpu::BufferBindingType::Storage { read_only: false },
+                    ),
+                ],
+            });
+        let sim_pipeline_layout =
+            device
+                .gpu()
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("MountainSimulationPipelineLayout"),
+                    bind_group_layouts: &[Some(&sim_layout)],
+                    immediate_size: 0,
+                });
+        let sim_group = BindGroup::create(
+            device,
+            &sim_layout,
+            &[
+                resource(0, &sim_uniform),
+                resource(1, &terrain),
+                resource(2, &droplets),
+                resource(3, &exchanges),
+                resource(4, &soil_flow),
+            ],
+            "MountainSimulationGroup",
+        );
+        let simulation = [
+            "clear",
+            "request",
+            "apply",
+            "commit",
+            "settle_flow",
+            "settle_apply",
+        ]
+        .into_iter()
+        .map(|entry| {
+            Compute::new(
+                device,
+                include_str!("erosion.wgsl"),
+                ComputeOptions {
+                    label: entry,
+                    layout: Some(&sim_pipeline_layout),
+                    entry_point: entry,
+                },
+            )
+        })
+        .collect();
+        let view_layout = device
+            .gpu()
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("MountainViewLayout"),
+                entries: &[
+                    buffer_entry(
+                        0,
+                        wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        wgpu::BufferBindingType::Uniform,
+                    ),
+                    buffer_entry(
+                        1,
+                        wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        wgpu::BufferBindingType::Storage { read_only: true },
+                    ),
+                    texture_entry(2),
+                    texture_entry(3),
+                    sampler_entry(4),
+                ],
+            });
+        let env_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("MountainEnvironmentSampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let env_irradiance =
+            rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainIrradiance");
+        let env_specular = rgba16_texture(device, 1, 1, &[0.0, 0.0, 0.0, 1.0], "MountainSpecular");
+        let view_group = view_bind_group(
+            device,
+            &view_layout,
+            &view_uniform,
+            &terrain,
+            &env_irradiance,
+            &env_specular,
+            &env_sampler,
+        );
+        let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
+        let msaa_color = msaa_color(device, 2, 1);
+        let render_layout = device
+            .gpu()
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("MountainRenderLayout"),
+                bind_group_layouts: &[Some(&view_layout)],
+                immediate_size: 0,
+            });
+        let module = device
+            .gpu()
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("MountainRenderShader"),
+                source: wgpu::ShaderSource::Wgsl(
+                    format!(
+                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}\n{}",
+                        device.format().is_srgb(),
+                        include_str!("common.wgsl"),
+                        include_str!("lighting.wgsl"),
+                        include_str!("terrain.wgsl")
+                    )
+                    .into(),
+                ),
+            });
+        let make_pipeline = |label: &'static str,
+                             vertex: &'static str,
+                             fragment: &'static str,
+                             depth_write: bool| {
+            device
+                .gpu()
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&render_layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some(vertex),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(fragment),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: device.format(),
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(depth_write),
+                        depth_compare: Some(if depth_write {
+                            wgpu::CompareFunction::LessEqual
+                        } else {
+                            wgpu::CompareFunction::Always
+                        }),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: MSAA_SAMPLES,
+                        ..Default::default()
+                    },
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let mesh_pipeline = make_pipeline("BeyondTerrain", "mesh_vertex", "mesh_fragment", true);
+        let window_pipeline =
+            make_pipeline("BeyondWindow", "window_vertex", "window_fragment", false);
+        let debug_pipeline =
+            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", false);
+        let mut camera = PerspectiveCamera::new(42.0_f32.to_radians(), 1.0, 0.1, 100.0);
+        let mut control = OrbitalControl::new(OrbitalControlOptions {
+            center: [0.0, 1.0, 0.0],
+            radius: 20.0,
+            min_radius: 6.0,
+            max_radius: 40.0,
+            rotate_sensitivity: 0.006,
+            ..Default::default()
+        })?;
+        control.snap_yaw(0.0);
+        control.snap_pitch(12.0_f32.to_radians());
+        control.update(0.0, &mut camera);
+        let scene = Self {
+            camera,
+            control,
+            orthographic: true,
+            ortho_bound: 5.2,
+            skeleton: SkeletonInput::default(),
+            terrain,
+            droplets,
+            sim_uniform,
+            view_uniform,
+            view_layout,
+            env_irradiance,
+            env_specular,
+            env_sampler,
+            sun_direction: [0.0, 1.0, 0.0],
+            sun_color: [1.0, 1.0, 1.0, 0.0],
+            sim_group,
+            simulation,
+            view_group,
+            mesh_pipeline,
+            window_pipeline,
+            debug_pipeline,
+            msaa_color,
+            msaa_depth,
+            width: 2,
+            height: 1,
+            steps: 0,
+            paused: false,
+            step_limit: 2400,
+            steps_per_frame: 6,
+            single_steps: 0,
+            show_heightmap: false,
+            show_initial: false,
+            debug_mode: 0.0,
+            debug_gain: 1.6,
+            terrain_height: 2.8,
+            light_yaw: 0.0,
+            light_pitch: 35.0,
+            roughness: 1.0,
+            env_gain: 1.0,
+            metallic: 0.0,
+            mesh_color: [0.6, 0.6, 0.6, 1.0],
+            shadows: true,
+            window_center: [0.0, 1.5, 0.0, 0.0],
+            window_size: [3.6, 2.2, 0.0, 0.0],
+            area_intensity: 4.0,
+            area_shadows: true,
+        };
+        scene.set_erosion(
+            device,
+            &[0.15, 5.0, 0.8, 0.22, 0.015, 4.0, 1.0, 200.0, 0.2, 0.18],
+        );
+        Ok(scene)
+    }
+
+    pub fn reset(&mut self, device: &Device, heights: &[f32], seeds: &[u32]) {
+        let data: Vec<[f32; 4]> = heights.iter().map(|h| [*h, *h, 0.0, 0.0]).collect();
+        self.terrain.write(device, &data, 0);
+        let mut state = vec![[0u32; 16]; DROPLETS as usize];
+        for (d, seed) in state.iter_mut().zip(seeds) {
+            d[12] = (*seed).max(1);
+        }
+        self.droplets.write(device, &state, 0);
+        self.steps = 0;
+        self.single_steps = 0;
+    }
+    pub fn set_erosion(&self, device: &Device, values: &[f32]) {
+        let mut data = [0u32; 16];
+        data[0] = GRID;
+        data[1] = DROPLETS;
+        for (destination, value) in data[4..].iter_mut().zip(values) {
+            *destination = value.to_bits();
+        }
+        self.sim_uniform.write(device, &data, 0);
+    }
+    pub fn set_environment(&mut self, device: &Device, map: &EnvironmentMap) -> [f32; 2] {
+        self.env_irradiance = rgba16_texture(
+            device,
+            map.irradiance.width,
+            map.irradiance.height,
+            &map.irradiance.rgba,
+            "MountainIrradiance",
+        );
+        self.env_specular = rgba16_texture(
+            device,
+            map.specular.width,
+            map.specular.height,
+            &map.specular.rgba,
+            "MountainSpecular",
+        );
+        self.view_group = view_bind_group(
+            device,
+            &self.view_layout,
+            &self.view_uniform,
+            &self.terrain,
+            &self.env_irradiance,
+            &self.env_specular,
+            &self.env_sampler,
+        );
+        self.sun_direction = map.sun_direction;
+        self.sun_color = [map.sun_color[0], map.sun_color[1], map.sun_color[2], 1.0];
+        let [yaw, pitch] = map.sun_yaw_pitch_degrees();
+        self.light_yaw = yaw;
+        self.light_pitch = pitch.clamp(5.0, 85.0);
+        [self.light_yaw, self.light_pitch]
+    }
+    pub fn advance(&mut self, steps: u32) {
+        self.single_steps = self.single_steps.saturating_add(steps.min(256));
+    }
+    pub fn resize(&mut self, device: &Device, width: u32, height: u32) -> BelfastResult<()> {
+        self.width = width;
+        self.height = height;
+        self.camera.set_aspect(width as f32 / height as f32)?;
+        self.msaa_color = msaa_color(device, width, height);
+        self.msaa_depth = depth_view(device, width, height, MSAA_SAMPLES);
+        Ok(())
+    }
+    pub fn update(&mut self, device: &Device, delta_seconds: f32, _now_ms: f64) {
+        self.control.update(delta_seconds, &mut self.camera);
+        let yaw = self.light_yaw.to_radians();
+        let pitch = self.light_pitch.to_radians();
+        let light = [
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            yaw.cos() * pitch.cos(),
+            0.0,
+        ];
+        let columns = rotation_from_to(self.sun_direction, [light[0], light[1], light[2]]);
+        let eye = self.camera.position();
+        let (matrix, view_eye) = if self.orthographic {
+            let bound = self.ortho_bound;
+            let horizontal = bound * self.camera.aspect();
+            let center = self.camera.look_at_target();
+            let mut camera =
+                OrthographicCamera::new(-horizontal, horizontal, -bound, bound, 0.1, 100.0);
+            camera.look_at(eye, center);
+            (
+                camera.view_projection_matrix(),
+                [
+                    eye[0] - center[0],
+                    eye[1] - center[1],
+                    eye[2] - center[2],
+                    0.0,
+                ],
+            )
+        } else {
+            (
+                (Mat4::perspective_rh(
+                    self.camera.fovy_radians(),
+                    self.camera.aspect(),
+                    0.1,
+                    100.0,
+                ) * Mat4::from_cols_array(&self.camera.view_matrix()))
+                .to_cols_array(),
+                [eye[0], eye[1], eye[2], 1.0],
+            )
+        };
+        self.view_uniform.write(
+            device,
+            &[ViewUniform {
+                matrix,
+                eye: view_eye,
+                light,
+                grid: [
+                    GRID as f32,
+                    WORLD / (GRID - 1) as f32,
+                    self.terrain_height * (GRID - 1) as f32 / WORLD,
+                    self.debug_gain,
+                ],
+                screen: [
+                    self.width as f32,
+                    self.height as f32,
+                    if self.show_initial { 1.0 } else { 0.0 },
+                    self.debug_mode,
+                ],
+                mesh_color: self.mesh_color,
+                env_x: [columns[0][0], columns[0][1], columns[0][2], 0.0],
+                env_y: [columns[1][0], columns[1][1], columns[1][2], 0.0],
+                env_z: [columns[2][0], columns[2][1], columns[2][2], 0.0],
+                sun_color: self.sun_color,
+                surface: [
+                    self.roughness,
+                    self.metallic,
+                    self.env_gain,
+                    if self.shadows { 1.0 } else { 0.0 },
+                ],
+                window_center: self.window_center,
+                window_size: self.window_size,
+                area_light: [
+                    self.area_intensity,
+                    if self.area_shadows { 1.0 } else { 0.0 },
+                    0.0,
+                    0.0,
+                ],
+            }],
+            0,
+        );
+    }
+    pub fn render(&mut self, device: &Device, target: &wgpu::TextureView) {
+        let mut encoder = device
+            .gpu()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("BeyondFrame"),
+            });
+        let count = if self.single_steps > 0 {
+            let count = self.single_steps.min(16);
+            self.single_steps -= count;
+            count
+        } else if !self.paused {
+            self.steps_per_frame
+                .min(self.step_limit.saturating_sub(self.steps))
+        } else {
+            0
+        };
+        for _ in 0..count {
+            for (index, compute) in self.simulation.iter().enumerate() {
+                let items = if index == 1 || index == 3 {
+                    DROPLETS
+                } else {
+                    GRID * GRID
+                };
+                compute.run(
+                    &mut encoder,
+                    Some(&self.sim_group),
+                    [items.div_ceil(64), 1, 1],
+                    None,
+                );
+            }
+        }
+        self.steps += count;
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("BeyondWindowScene"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.msaa_color,
+                    depth_slice: None,
+                    resolve_target: Some(target),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Discard,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.msaa_depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.view_group, &[]);
+            // Draw the aperture first without depth writes so it cannot cover rear mountains.
+            pass.set_pipeline(&self.window_pipeline);
+            pass.draw(0..6, 0..1);
+            pass.set_pipeline(&self.mesh_pipeline);
+            pass.draw(0..SURFACE_VERTICES, 0..1);
+            if self.show_heightmap {
+                let width = self.width as f32;
+                let height = self.height as f32;
+                let size = (height * 0.22)
+                    .min(width * 0.2)
+                    .min((height - 24.0).max(1.0))
+                    .max(1.0);
+                let x = 12.0_f32.min((width - size).max(0.0));
+                let y = (height - size - 12.0).max(0.0);
+                pass.set_viewport(x, y, size, size, 0.0, 1.0);
+                pass.set_pipeline(&self.debug_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        device.queue().submit([encoder.finish()]);
+    }
+}

@@ -1,0 +1,453 @@
+import init, { ExperimentApp } from "../pkg/experiment";
+import { Pane } from "tweakpane";
+import type { BindingApi, FolderApi } from "@tweakpane/core";
+import { bindOrbitInput } from "./input";
+import { generateTerrain } from "./terrain";
+import { DEFAULT_HASH, newHash } from "./hash";
+import { download, savePng } from "./export";
+import "./style.css";
+
+const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
+const url = new URL(location.href);
+const requestedSteps = Number(url.searchParams.get("steps") ?? 2400);
+const values = {
+  seed: url.searchParams.get("seed") || DEFAULT_HASH,
+  rangeMode: 0,
+  height: 2.8,
+  width: 0.34,
+  rounding: 0.12,
+  levels: 3,
+  direction: -145,
+  noise: 0.12,
+  noiseFloor: 0.18,
+  scale: 1,
+  inertia: 0.15,
+  capacity: 5,
+  erosion: 0.8,
+  deposition: 0.22,
+  evaporation: 0.015,
+  gravity: 4,
+  water: 1,
+  lifetime: 200,
+  settling: 0.2,
+  repose: 0.18,
+  paused: url.searchParams.get("paused") === "1",
+  speed: 6,
+  iterations: Number.isFinite(requestedSteps)
+    ? Math.max(0, Math.min(50000, Math.floor(requestedSteps)))
+    : 2400,
+  before: false,
+  lightYaw: 0,
+  lightPitch: 35,
+  roughness: 1,
+  envGain: 1,
+  metallic: 0,
+  shadows: true,
+  meshColor: "#999999",
+  windowX: 0,
+  windowY: 1.5,
+  windowZ: 0,
+  windowWidth: 3.6,
+  windowHeight: 2.2,
+  areaIntensity: 4,
+  areaShadows: true,
+  heightmap: false,
+  debugView: 0,
+  debugGain: 1.6,
+  yaw: 0,
+  pitch: 12,
+  distance: 20,
+  orthographic: true,
+  fov: 42,
+  orthoBound: 5.2,
+};
+let app: ExperimentApp | undefined;
+let pane: Pane | undefined;
+let statusFolder: FolderApi | undefined;
+const feedback = { status: "Loading WebGPU…", steps: 0, fps: 0, error: "" };
+let detach: (() => void) | undefined;
+let frameId = 0;
+let disposed = false;
+let pendingPng = false;
+let frames = 0;
+let lastMeter = performance.now();
+let refreshingCamera = false;
+const cameraBindings: BindingApi[] = [];
+const listeners = new AbortController();
+
+function message(text: string) {
+  feedback.status = text;
+}
+function fail(error: unknown) {
+  feedback.error = error instanceof Error ? error.message : String(error);
+  message("Unable to render");
+  if (statusFolder) statusFolder.expanded = true;
+  pane?.refresh();
+  console.error(error);
+}
+function applyView() {
+  const mesh = Number.parseInt(values.meshColor.slice(1), 16);
+  app?.setView(
+    new Float32Array([
+      values.lightYaw,
+      values.lightPitch,
+      +values.shadows,
+      +values.heightmap,
+      values.debugView,
+      values.debugGain,
+      +values.before,
+      values.height,
+      values.speed,
+      values.iterations,
+      values.roughness,
+      values.envGain,
+      values.metallic,
+      ((mesh >> 16) & 255) / 255,
+      ((mesh >> 8) & 255) / 255,
+      (mesh & 255) / 255,
+      values.areaIntensity,
+      +values.areaShadows,
+    ]),
+  );
+  app?.setPaused(values.paused);
+}
+function applyWindow() {
+  app?.setWindow(
+    values.windowX,
+    values.windowY,
+    values.windowZ,
+    values.windowWidth,
+    values.windowHeight,
+  );
+}
+function applyErosion() {
+  app?.setErosion(
+    new Float32Array([
+      values.inertia,
+      values.capacity,
+      values.erosion,
+      values.deposition,
+      values.evaporation,
+      values.gravity,
+      values.water,
+      values.lifetime,
+      values.settling,
+      values.repose,
+    ]),
+  );
+}
+function applyProjection() {
+  if (!refreshingCamera) app?.setProjection(values.orthographic, values.fov, values.orthoBound);
+}
+function applyCamera() {
+  if (!refreshingCamera) app?.setCamera(values.yaw, values.pitch, values.distance);
+}
+function reset() {
+  if (!app) return;
+  const { heights, seeds } = generateTerrain(values);
+  app.resetTerrain(heights, seeds);
+  applyView();
+  applyErosion();
+  const next = new URL(location.href);
+  next.searchParams.set("seed", values.seed);
+  history.replaceState(null, "", next);
+  message("Seeded terrain regenerated");
+}
+function filename(extension: string, steps: number, seed = values.seed) {
+  return `beyond-${seed.replace(/[^a-z0-9_-]/gi, "").slice(0, 18)}-${steps}.${extension}`;
+}
+function capturePng() {
+  pendingPng = true;
+}
+async function saveHeights() {
+  if (!app) return;
+  try {
+    const settings = { ...values, steps: app.steps(), camera: Array.from(app.cameraState()) };
+    const data = (await app.readHeights()) as Float32Array;
+    if (disposed) return;
+    download(
+      new Blob(
+        [
+          JSON.stringify({
+            settings,
+            channels: ["height", "initial", "soil", "erosion"],
+            data: Array.from(data),
+          }),
+        ],
+        { type: "application/json" },
+      ),
+      filename("json", settings.steps, settings.seed),
+    );
+    message("Height data saved");
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function createPane() {
+  pane = new Pane({
+    title: "Beyond",
+    container: document.querySelector<HTMLElement>("#controls")!,
+  });
+  const aperture = pane.addFolder({ title: "Window" });
+  for (const [key, label, min, max, step] of [
+    ["windowWidth", "Width", 0.25, 12, 0.05],
+    ["windowHeight", "Height", 0.25, 6, 0.05],
+    ["windowX", "Position X", -6, 6, 0.05],
+    ["windowY", "Position Y", -1, 6, 0.05],
+    ["windowZ", "Position Z", -6, 6, 0.05],
+  ] as const)
+    aperture.addBinding(values, key, { label, min, max, step }).on("change", applyWindow);
+  aperture
+    .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
+    .on("change", applyView);
+  aperture.addBinding(values, "areaShadows", { label: "Light shadows" }).on("change", applyView);
+
+  const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
+  const ridgeBindings: BindingApi[] = [];
+  mountain
+    .addBinding(values, "rangeMode", {
+      label: "Initial shape",
+      options: { "Lateral range": 0, "Radial range": 1, Noise: 2 },
+    })
+    .on("change", (event) => {
+      for (const binding of ridgeBindings) binding.hidden = values.rangeMode === 2;
+      if (event.last) reset();
+    });
+  mountain.addBinding(values, "seed", { label: "Seed / fxhash" }).on("change", (event) => {
+    if (event.last) reset();
+  });
+  for (const [key, label, min, max, step] of [
+    ["height", "Height", 0.8, 4.5, 0.05],
+    ["width", "Ridge width", 0.15, 0.5, 0.01],
+    ["scale", "Scale", 0.5, 2, 0.05],
+    ["rounding", "Ridge rounding", 0, 0.3, 0.01],
+    ["levels", "Branch levels", 1, 5, 1],
+    ["direction", "Direction", -180, 180, 1],
+    ["noise", "Surface noise", 0, 0.35, 0.005],
+    ["noiseFloor", "Noise floor", 0, 0.4, 0.01],
+  ] as const) {
+    const binding = mountain
+      .addBinding(values, key, { label, min, max, step })
+      .on("change", (event) => {
+        if (event.last) reset();
+      });
+    if (key === "width" || key === "rounding" || key === "levels") ridgeBindings.push(binding);
+  }
+  mountain.addButton({ title: "New seed" }).on("click", () => {
+    values.seed = newHash();
+    pane?.refresh();
+    reset();
+  });
+  mountain.addButton({ title: "Reset same seed" }).on("click", reset);
+
+  const simulation = pane.addFolder({ title: "Erosion", expanded: false });
+  simulation.addBinding(values, "paused", { label: "Paused" }).on("change", applyView);
+  simulation
+    .addBinding(values, "iterations", { label: "Stop at step", min: 0, max: 50000, step: 1 })
+    .on("change", applyView);
+  simulation
+    .addBinding(values, "speed", { label: "Steps / frame", min: 1, max: 16, step: 1 })
+    .on("change", applyView);
+  simulation.addButton({ title: "Single batch" }).on("click", () => app?.advance(values.speed));
+  const physics = simulation.addFolder({ title: "Water & sediment", expanded: false });
+  for (const [key, label, min, max, step] of [
+    ["inertia", "Inertia", 0, 0.95, 0.01],
+    ["capacity", "Carry capacity", 0.1, 12, 0.1],
+    ["erosion", "Erode rate", 0, 0.8, 0.01],
+    ["deposition", "Deposit rate", 0.01, 1, 0.01],
+    ["evaporation", "Evaporation", 0.001, 0.08, 0.001],
+    ["gravity", "Gravity", 0.1, 12, 0.1],
+    ["water", "Water / drop", 0.1, 3, 0.1],
+    ["lifetime", "Max lifetime", 20, 400, 1],
+    ["settling", "Soil settling", 0, 0.25, 0.01],
+    ["repose", "Soil slope", 0, 0.6, 0.01],
+  ] as const)
+    physics.addBinding(values, key, { label, min, max, step }).on("change", applyErosion);
+  simulation.addButton({ title: "Reset erosion" }).on("click", reset);
+
+  const lighting = pane.addFolder({ title: "Material & HDR", expanded: false });
+  for (const [key, label, min, max, step] of [
+    ["envGain", "Environment", 0, 2, 0.05],
+    ["lightYaw", "HDR azimuth", -180, 180, 1],
+    ["lightPitch", "HDR elevation", 5, 85, 1],
+    ["roughness", "Roughness", 0, 1, 0.01],
+    ["metallic", "Metallic", 0, 1, 0.01],
+  ] as const)
+    lighting.addBinding(values, key, { label, min, max, step }).on("change", applyView);
+  lighting.addBinding(values, "meshColor", { label: "Material color" }).on("change", applyView);
+  lighting.addBinding(values, "shadows", { label: "HDR shadows" }).on("change", applyView);
+
+  const camera = pane.addFolder({ title: "Camera", expanded: false });
+  const projection = camera.addBinding(values, "orthographic", { label: "Orthographic" });
+  const fov = camera
+    .addBinding(values, "fov", {
+      label: "FOV (°)",
+      min: 15,
+      max: 90,
+      step: 1,
+      hidden: values.orthographic,
+    })
+    .on("change", applyProjection);
+  const bounds = camera
+    .addBinding(values, "orthoBound", {
+      label: "Bounds ±",
+      min: 2,
+      max: 30,
+      step: 0.1,
+      hidden: !values.orthographic,
+    })
+    .on("change", applyProjection);
+  const distance = camera
+    .addBinding(values, "distance", {
+      label: "Distance",
+      min: 6,
+      max: 40,
+      step: 0.5,
+      hidden: values.orthographic,
+    })
+    .on("change", applyCamera);
+  cameraBindings.push(bounds, distance);
+  for (const [key, label, min, max] of [
+    ["yaw", "Orbit", -180, 180],
+    ["pitch", "Elevation", 5, 89],
+  ] as const)
+    cameraBindings.push(
+      camera.addBinding(values, key, { label, min, max, step: 1 }).on("change", applyCamera),
+    );
+  projection.on("change", () => {
+    fov.hidden = values.orthographic;
+    bounds.hidden = !values.orthographic;
+    distance.hidden = values.orthographic;
+    applyProjection();
+  });
+  camera.addButton({ title: "Reset camera" }).on("click", () => {
+    Object.assign(values, { yaw: 0, pitch: 12, distance: 20, fov: 42, orthoBound: 5.2 });
+    app?.resetCamera();
+    pane?.refresh();
+  });
+
+  const debug = pane.addFolder({ title: "Height map", expanded: false });
+  debug.addBinding(values, "before", { label: "Before erosion" }).on("change", applyView);
+  debug.addBinding(values, "heightmap", { label: "Show height map" }).on("change", applyView);
+  debug
+    .addBinding(values, "debugView", {
+      label: "Channel",
+      options: { Height: 0, Initial: 1, Change: 2, Soil: 3, Erosion: 4 },
+    })
+    .on("change", applyView);
+  debug
+    .addBinding(values, "debugGain", { label: "Gain", min: 0.1, max: 10, step: 0.1 })
+    .on("change", applyView);
+  pane.addButton({ title: "Save PNG" }).on("click", capturePng);
+  pane.addButton({ title: "Save height data" }).on("click", () => void saveHeights());
+  statusFolder = pane.addFolder({ title: "Status", expanded: false });
+  for (const key of ["status", "steps", "fps", "error"] as const)
+    statusFolder.addBinding(feedback, key, {
+      readonly: true,
+      interval: 250,
+      label: key === "fps" ? "FPS" : key,
+    });
+}
+
+function dispose() {
+  if (disposed) return;
+  disposed = true;
+  cancelAnimationFrame(frameId);
+  listeners.abort();
+  detach?.();
+  pane?.dispose();
+  app?.free();
+  app = undefined;
+}
+async function start() {
+  try {
+    createPane();
+    if (!("gpu" in navigator))
+      throw new Error("WebGPU is unavailable. Use a WebGPU browser on localhost or HTTPS.");
+    await init();
+    if (disposed) return;
+    const created = await ExperimentApp.create(canvas);
+    if (disposed) {
+      created.free();
+      return;
+    }
+    app = created;
+    detach = bindOrbitInput(canvas, created);
+    reset();
+    applyCamera();
+    applyProjection();
+    applyWindow();
+    message("Loading environment…");
+    const response = await fetch(`${import.meta.env.BASE_URL}ludwikowice_farmland_2k.hdr`, {
+      signal: listeners.signal,
+    });
+    if (!response.ok) throw new Error(`HDR map failed to load (${response.status})`);
+    const environment = await response.arrayBuffer();
+    if (disposed) return;
+    created.setEnvironment(new Uint8Array(environment));
+    applyView();
+    function frame(now: number) {
+      if (disposed) return;
+      try {
+        created.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2));
+        created.frame(now);
+        frames++;
+        if (now - lastMeter > 500) {
+          feedback.fps = Math.round((frames * 1000) / (now - lastMeter));
+          frames = 0;
+          lastMeter = now;
+          const camera = created.cameraState();
+          refreshingCamera = true;
+          [values.yaw, values.pitch, values.distance] = camera;
+          values.orthoBound = camera[6];
+          for (const binding of cameraBindings) binding.refresh();
+          refreshingCamera = false;
+          const steps = created.steps();
+          feedback.steps = steps;
+          message(
+            values.before
+              ? "Initial terrain · simulation continues unless paused"
+              : values.paused
+                ? "Paused"
+                : steps >= values.iterations
+                  ? "Erosion complete"
+                  : "Eroding…",
+          );
+        }
+        if (pendingPng) {
+          pendingPng = false;
+          void savePng(canvas, filename("png", created.steps())).then(
+            () => message("PNG saved"),
+            (error) => fail(error),
+          );
+        }
+        frameId = requestAnimationFrame(frame);
+      } catch (error) {
+        fail(error);
+      }
+    }
+    frameId = requestAnimationFrame(frame);
+  } catch (error) {
+    if (!disposed) fail(error);
+  }
+}
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      capturePng();
+    }
+  },
+  { signal: listeners.signal },
+);
+window.addEventListener(
+  "pagehide",
+  (event) => {
+    if (!event.persisted) dispose();
+  },
+  { signal: listeners.signal },
+);
+import.meta.hot?.dispose(dispose);
+void start();

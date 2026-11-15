@@ -11,6 +11,7 @@ members = [
   "experiments/image_volume",
   "experiments/mountain_fold",
   "experiments/mountain_slice",
+  "experiments/beyond",
 ]
 resolver = "2"
 
