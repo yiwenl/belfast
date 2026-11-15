@@ -246,7 +246,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 19 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 20 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -271,6 +271,7 @@ impl ExperimentApp {
         self.scene.area_intensity = values[16].clamp(0.0, 20.0);
         self.scene.area_shadows = values[17] > 0.5;
         self.scene.directional_shadows = values[18] > 0.5;
+        self.scene.fast_area_shadows = values[19] > 0.5;
         Ok(())
     }
 
@@ -322,7 +323,7 @@ impl ExperimentApp {
         self.scene.control.snap_yaw(yaw.to_radians());
         self.scene
             .control
-            .snap_pitch(pitch.clamp(5.0, 89.99).to_radians());
+            .snap_pitch(pitch.clamp(0.0, 89.99).to_radians());
         self.scene.control.snap_radius(radius.clamp(6.0, 40.0));
     }
 
@@ -371,6 +372,7 @@ impl ExperimentApp {
             ..Default::default()
         })
         .map_err(js_error)?;
+        self.scene.control.set_min_pitch(0.0);
         self.set_camera(0.0, 12.0, 20.0);
         self.set_projection(self.scene.orthographic, 42.0, 5.2)?;
         Ok(())

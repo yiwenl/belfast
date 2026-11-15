@@ -57,6 +57,13 @@ pub struct Scene {
     mesh_pipeline: wgpu::RenderPipeline,
     window_pipeline: wgpu::RenderPipeline,
     debug_pipeline: wgpu::RenderPipeline,
+    area_depth_pipeline: wgpu::RenderPipeline,
+    terrain_depth_pipeline: wgpu::RenderPipeline,
+    area_shadow_pipeline: wgpu::RenderPipeline,
+    area_shadow_layout: wgpu::BindGroupLayout,
+    area_shadow_group: wgpu::BindGroup,
+    area_shadow_color: wgpu::TextureView,
+    area_shadow_depth: wgpu::TextureView,
     msaa_color: wgpu::TextureView,
     msaa_depth: wgpu::TextureView,
     width: u32,
@@ -83,6 +90,7 @@ pub struct Scene {
     pub area_intensity: f32,
     pub area_shadows: bool,
     pub directional_shadows: bool,
+    pub fast_area_shadows: bool,
 }
 
 fn buffer_entry(
@@ -250,6 +258,46 @@ fn depth_view(device: &Device, width: u32, height: u32, samples: u32) -> wgpu::T
             view_formats: &[],
         })
         .create_view(&Default::default())
+}
+fn area_shadow_targets(
+    device: &Device,
+    width: u32,
+    height: u32,
+    layout: &wgpu::BindGroupLayout,
+) -> (wgpu::TextureView, wgpu::TextureView, wgpu::BindGroup) {
+    let make_view = |label, format| {
+        device.gpu().create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: width.div_ceil(2).max(1),
+                height: height.div_ceil(2).max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }).create_view(&Default::default())
+    };
+    let color = make_view("BeyondAreaShadowData", wgpu::TextureFormat::Rgba16Float);
+    let depth = make_view("BeyondAreaShadowDepth", wgpu::TextureFormat::Depth32Float);
+    let group = device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("BeyondAreaShadowGroup"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&color),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&depth),
+            },
+        ],
+    });
+    (color, depth, group)
 }
 fn msaa_color(device: &Device, width: u32, height: u32) -> wgpu::TextureView {
     device
@@ -449,11 +497,31 @@ impl Scene {
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
         let msaa_color = msaa_color(device, 2, 1);
+        let area_shadow_layout = device.gpu().create_bind_group_layout(
+            &wgpu::BindGroupLayoutDescriptor {
+                label: Some("BeyondAreaShadowLayout"),
+                entries: &[
+                    texture_entry(0),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
+            },
+        );
+        let (area_shadow_color, area_shadow_depth, area_shadow_group) =
+            area_shadow_targets(device, 2, 1, &area_shadow_layout);
         let render_layout = device
             .gpu()
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("MountainRenderLayout"),
-                bind_group_layouts: &[Some(&view_layout)],
+                bind_group_layouts: &[Some(&view_layout), Some(&area_shadow_layout)],
                 immediate_size: 0,
             });
         let module = device
@@ -462,10 +530,11 @@ impl Scene {
                 label: Some("MountainRenderShader"),
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
-                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}\n{}",
+                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}\n{}\n{}",
                         device.format().is_srgb(),
                         include_str!("common.wgsl"),
                         include_str!("lighting.wgsl"),
+                        include_str!("area_shadow.wgsl"),
                         include_str!("terrain.wgsl")
                     )
                     .into(),
@@ -474,7 +543,8 @@ impl Scene {
         let make_pipeline = |label: &'static str,
                              vertex: &'static str,
                              fragment: &'static str,
-                             depth_write: bool| {
+                             depth_write: bool,
+                             cull_mode| {
             device
                 .gpu()
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -497,7 +567,7 @@ impl Scene {
                         compilation_options: Default::default(),
                     }),
                     primitive: wgpu::PrimitiveState {
-                        cull_mode: None,
+                        cull_mode,
                         ..Default::default()
                     },
                     depth_stencil: Some(wgpu::DepthStencilState {
@@ -519,11 +589,71 @@ impl Scene {
                     cache: None,
                 })
         };
-        let mesh_pipeline = make_pipeline("BeyondTerrain", "mesh_vertex", "mesh_fragment", true);
+        let mesh_pipeline = make_pipeline(
+            "BeyondTerrain", "mesh_vertex", "mesh_fragment", true, Some(wgpu::Face::Back),
+        );
         let window_pipeline =
-            make_pipeline("BeyondWindow", "window_vertex", "window_fragment", false);
+            make_pipeline("BeyondWindow", "window_vertex", "window_fragment", false, None);
         let debug_pipeline =
-            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", false);
+            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", false, None);
+        let area_render_layout = device.gpu().create_pipeline_layout(
+            &wgpu::PipelineLayoutDescriptor {
+                label: Some("BeyondAreaShadowRenderLayout"),
+                bind_group_layouts: &[Some(&view_layout)],
+                immediate_size: 0,
+            },
+        );
+        let area_targets = [Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let make_area_pipeline = |depth_only, samples| {
+            device.gpu().create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(if depth_only { "BeyondAreaDepth" } else { "BeyondAreaShadows" }),
+                layout: Some(&area_render_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("mesh_vertex"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: if depth_only {
+                    None
+                } else {
+                    Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("area_shadow_fragment"),
+                        targets: &area_targets,
+                        compilation_options: Default::default(),
+                    })
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(depth_only),
+                    depth_compare: Some(if depth_only {
+                        wgpu::CompareFunction::LessEqual
+                    } else {
+                        wgpu::CompareFunction::Equal
+                    }),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    ..Default::default()
+                },
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let area_depth_pipeline = make_area_pipeline(true, 1);
+        let terrain_depth_pipeline = make_area_pipeline(true, MSAA_SAMPLES);
+        let area_shadow_pipeline = make_area_pipeline(false, 1);
         let mut camera = PerspectiveCamera::new(42.0_f32.to_radians(), 1.0, 0.1, 100.0);
         let mut control = OrbitalControl::new(OrbitalControlOptions {
             center: [0.0, 1.0, 0.0],
@@ -533,6 +663,7 @@ impl Scene {
             rotate_sensitivity: 0.006,
             ..Default::default()
         })?;
+        control.set_min_pitch(0.0);
         control.snap_yaw(0.0);
         control.snap_pitch(12.0_f32.to_radians());
         control.update(0.0, &mut camera);
@@ -561,6 +692,13 @@ impl Scene {
             mesh_pipeline,
             window_pipeline,
             debug_pipeline,
+            area_depth_pipeline,
+            terrain_depth_pipeline,
+            area_shadow_pipeline,
+            area_shadow_layout,
+            area_shadow_group,
+            area_shadow_color,
+            area_shadow_depth,
             msaa_color,
             msaa_depth,
             width: 2,
@@ -586,7 +724,8 @@ impl Scene {
             window_size: [3.6, 2.2, 0.0, 0.0],
             area_intensity: 4.0,
             area_shadows: true,
-            directional_shadows: true,
+            directional_shadows: false,
+            fast_area_shadows: true,
         };
         scene.set_erosion(
             device,
@@ -656,6 +795,8 @@ impl Scene {
         self.camera.set_aspect(width as f32 / height as f32)?;
         self.msaa_color = msaa_color(device, width, height);
         self.msaa_depth = depth_view(device, width, height, MSAA_SAMPLES);
+        (self.area_shadow_color, self.area_shadow_depth, self.area_shadow_group) =
+            area_shadow_targets(device, width, height, &self.area_shadow_layout);
         Ok(())
     }
     pub fn update(&mut self, device: &Device, delta_seconds: f32, _now_ms: f64) {
@@ -733,7 +874,7 @@ impl Scene {
                     self.area_intensity,
                     if self.area_shadows { 1.0 } else { 0.0 },
                     if self.directional_shadows { 1.0 } else { 0.0 },
-                    0.0,
+                    if self.fast_area_shadows { 1.0 } else { 0.0 },
                 ],
             }],
             0,
@@ -779,6 +920,70 @@ impl Scene {
                 None,
             );
         }
+        let fast_area_shadows = self.fast_area_shadows
+            && !self.directional_shadows
+            && self.area_shadows
+            && self.area_intensity > 0.0;
+        if fast_area_shadows {
+            {
+                // Prevent hidden full-resolution surfaces from entering the upsampling fallback.
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("BeyondTerrainDepth"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.msaa_depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &self.view_group, &[]);
+                pass.set_pipeline(&self.terrain_depth_pipeline);
+                pass.draw(0..SURFACE_VERTICES, 0..1);
+            }
+            // Resolve depth first so hidden layers do not each march eight shadow rays.
+            for (pipeline, depth_only) in [
+                (&self.area_depth_pipeline, true),
+                (&self.area_shadow_pipeline, false),
+            ] {
+                let colors = [Some(wgpu::RenderPassColorAttachment {
+                    view: &self.area_shadow_color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })];
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(if depth_only { "BeyondAreaDepth" } else { "BeyondAreaShadows" }),
+                    color_attachments: if depth_only { &[] } else { &colors },
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.area_shadow_depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: if depth_only {
+                                wgpu::LoadOp::Clear(1.0)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_bind_group(0, &self.view_group, &[]);
+                pass.set_pipeline(pipeline);
+                pass.draw(0..SURFACE_VERTICES, 0..1);
+            }
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BeyondWindowScene"),
@@ -794,7 +999,11 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.msaa_depth,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: if fast_area_shadows {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(1.0)
+                        },
                         store: wgpu::StoreOp::Discard,
                     }),
                     stencil_ops: None,
@@ -804,6 +1013,7 @@ impl Scene {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.view_group, &[]);
+            pass.set_bind_group(1, &self.area_shadow_group, &[]);
             // Draw the aperture first without depth writes so it cannot cover rear mountains.
             pass.set_pipeline(&self.window_pipeline);
             pass.draw(0..6, 0..1);

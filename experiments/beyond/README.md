@@ -21,14 +21,21 @@ The window is an upright XY rectangle: width along X, height along Y, fixed norm
 - The aperture background is white and does not write depth, so rear mountains remain visible over it.
 - The aperture is single-sided: it closes when viewed from the -Z side.
 - Perspective and orthographic cameras share the same world-space aperture. The default is orthographic, looking from +Z at 12° elevation.
+- Terrain back faces are culled in the color and depth passes. Camera elevation is limited to 0° or above for both pointer dragging and panel controls, including after a camera reset.
 
 The area light reads the same window position and dimensions, emits toward +Z, and uses the terrain's shared material color, roughness and metallic values. Its intensity defaults to 4; setting it to zero restores the black foreground from stage one. Window visibility and the rear HDR are independent of this intensity.
 
 Lighting uses 4 × 4 samples in projected angle space, weighted by their solid-angle Jacobian, with diffuse/GGX reflection. These samples follow the emitter's angular extent as the terrain approaches the window, avoiding the near-plane loss of light.
 
-**Directional shadows** is on by default. A GPU reduction finds the highest point of the displayed terrain after erosion, and the shadow direction runs from that peak toward the window center. The foreground checks up to 32 height-field positions once per pixel along the reverse direction, with denser sampling near the receiver. The area light still supplies the illumination; only its shadow visibility is replaced. Moving the window, regenerating terrain and switching to the initial terrain all update the direction automatically.
+**Fast area shadows** is on by default, with **Directional shadows** off. It traces eight shadow rays (4 × 2 angular samples, up to 32 height-field steps each) at half the canvas width and height. Depth passes at both resolutions exclude hidden terrain before expensive shading. The eight visibility results and surface normals are stored separately from the lighting; four neighboring shadow pixels are combined using depth and normal agreement at full resolution. The original 16 light samples remain, each sharing a shadow result with one neighboring row.
 
-Turn **Directional shadows** off to restore the original area-light shadows: each of the 16 light samples checks up to 32 positions along the finite segment to the window, including the emitter endpoint. This gives approximate soft shadows and prevents submerged light samples from shining through terrain. The directional mode instead produces harder shadows and reduces the maximum foreground shadow checks from 512 to 32 per pixel; this is not an overall frame-rate multiplier. Both modes use height-field ray marching, not a shadow map, and finite sampling can miss thin occluders or show bands. No temporal noise, accumulation or indirect bounces are added.
+Where a thin silhouette has no compatible half-resolution sample, the shader computes eight shadow rays locally instead of borrowing shadows across an unrelated surface. This keeps the terrain outline at full resolution. The half-resolution pass has roughly one eighth of the original maximum shadow checks for the same visible area, before depth passes, reconstruction and edge fallbacks; overall FPS gains depend on the view. The eight-sample approximation and lower shadow resolution can still soften small shadow details or show bands.
+
+Turn **Fast area shadows** off to compare with the original 16-sample, full-resolution area shadows without regenerating the terrain. **Light shadows** remains the master switch. Selecting **Directional shadows** disables the fast-area control and skips its passes; switching back restores the chosen area-shadow quality.
+
+**Directional shadows** uses a GPU reduction to find the highest point of the displayed terrain after erosion, and its shadow direction runs from that peak toward the window center. The foreground checks up to 32 height-field positions once per pixel along the reverse direction, with denser sampling near the receiver. The area light still supplies the illumination; only its shadow visibility is replaced. Moving the window, regenerating terrain and switching to the initial terrain all update the direction automatically.
+
+With both quality toggles off, each of the 16 light samples checks up to 32 positions along the finite segment to the window, including the emitter endpoint. This gives approximate soft shadows and prevents submerged light samples from shining through terrain. The directional mode instead produces harder shadows and reduces the maximum foreground shadow checks from 512 to 32 per pixel; this is not an overall frame-rate multiplier. All modes use height-field ray marching, not a shadow map, and finite sampling can miss thin occluders or show bands. No temporal noise, accumulation or indirect bounces are added.
 
 The foreground/rear transition spans at most 20% of the smaller window dimension and narrows to zero at its edges. It blends the two lighting models in linear RGB before tone mapping so the mountain does not abruptly change brightness at the window plane. Its HDR contribution fades out as light intensity drops from 1 to 0, preserving a black foreground with the light off, and closes with the aperture when viewed from behind. This is an artistic transition, not an indirect-light simulation; the rear HDR rendering is unchanged.
 
@@ -36,11 +43,11 @@ SVG, paper preview, ink layers, mesh contours, the solid base and the old line-l
 
 ## Controls
 
-- **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Directional shadows** (on: directional, off: area-light shadows) control only the foreground area light. All update live without restarting erosion.
+- **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution), and **Directional shadows** (on: directional, off: area-light shadows). All update live without restarting erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
 - **Material & HDR:** material color, roughness and metallic apply to both sides. HDR brightness/orientation and **HDR shadows** affect the rear terrain and the short transition at the aperture.
-- **Camera:** orbit, elevation, projection, distance/bounds and reset. Drag to orbit, Shift + drag to pan, scroll to zoom.
+- **Camera:** orbit, elevation (minimum 0°), projection, distance/bounds and reset. Drag to orbit, Shift + drag to pan, scroll to zoom.
 - **Height map:** initial/current terrain selection and optional channel overlay.
 - **Save PNG / Cmd+S / Ctrl+S:** capture the rendered canvas without the controls.
 - **Save height data:** export interleaved height, initial height, deposited soil and erosion channels with settings.

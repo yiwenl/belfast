@@ -107,10 +107,15 @@ fn window_light_brdf(normal: vec3<f32>, view_dir: vec3<f32>, light_dir: vec3<f32
     return diffuse + specular;
 }
 
-fn window_light(normal: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
+fn window_light(normal: vec3<f32>, position: vec3<f32>, pixel: vec3<f32>, depth_tolerance: f32) -> vec3<f32> {
     if (view.area_light.x <= 0.0 || position.z < view.window_center.z) { return vec3(0.0); }
     if (view.area_light.y > 0.5 && view.area_light.z > 0.5) {
         if (directional_window_visibility(position, normal) == 0.0) { return vec3(0.0); }
+    }
+    let fast_shadows = view.area_light.y > 0.5 && view.area_light.z < 0.5 && view.area_light.w > 0.5;
+    var shadow_samples: array<f32, 8>;
+    if (fast_shadows) {
+        shadow_samples = filtered_area_shadows(pixel, depth_tolerance, normal, position);
     }
     let view_dir = normalize(view.eye.xyz - position * view.eye.w);
     let albedo = srgb_to_linear(view.mesh_color.rgb);
@@ -132,13 +137,18 @@ fn window_light(normal: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
         let emitter = vec3(position.xy + slope * gap, view.window_center.z);
         let surface_cosine = max(dot(normal, light_dir), 0.0);
         if (surface_cosine <= 0.0) { continue; }
-        if (view.area_light.z < 0.5) {
-            if (window_light_visibility(receiver, normal, emitter) == 0.0) { continue; }
+        var visibility = 1.0;
+        if (fast_shadows) {
+            // Each of the 4x2 shadow rays covers two rows of the original 4x4 light samples.
+            visibility = shadow_samples[sample % 4u + (sample / 8u) * 4u];
+        } else if (view.area_light.z < 0.5) {
+            visibility = window_light_visibility(receiver, normal, emitter);
         }
+        if (visibility == 0.0) { continue; }
         // Jacobian from the two projected angles to solid angle, including emitter foreshortening.
         let solid_angle = angle_step.x * angle_step.y * (1.0 + slope_squared.x) * (1.0 + slope_squared.y)
             * inverse_length * inverse_length * inverse_length;
-        let weight = surface_cosine * solid_angle;
+        let weight = surface_cosine * solid_angle * visibility;
         reflected += window_light_brdf(normal, view_dir, light_dir, albedo) * weight;
     }
     return reflected * view.area_light.x;

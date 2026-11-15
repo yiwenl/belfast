@@ -65,6 +65,7 @@ pub struct OrbitalControl {
     target_yaw: f32,
     pitch: f32,
     target_pitch: f32,
+    min_pitch: f32,
     min_radius: f32,
     max_radius: f32,
     rotate_sensitivity: f32,
@@ -89,6 +90,7 @@ impl OrbitalControl {
             target_yaw: 0.0,
             pitch: 0.0,
             target_pitch: 0.0,
+            min_pitch: -PITCH_LIMIT as f32,
             min_radius: options.min_radius,
             max_radius: options.max_radius,
             rotate_sensitivity: options.rotate_sensitivity,
@@ -164,7 +166,8 @@ impl OrbitalControl {
                 self.target_yaw =
                     normalize_yaw(start_yaw as f64 - horizontal_displacement * sensitivity) as f32;
                 self.target_pitch =
-                    clamp_pitch(start_pitch as f64 + vertical_displacement * sensitivity);
+                    clamp_pitch(start_pitch as f64 + vertical_displacement * sensitivity)
+                        .max(self.min_pitch);
             }
             Some(DragMode::Pan {
                 start,
@@ -293,15 +296,23 @@ impl OrbitalControl {
     pub fn set_pitch(&mut self, pitch: f32) {
         if let Some(pitch) = finite_pitch(pitch) {
             self.cancel_drag();
-            self.target_pitch = pitch;
+            self.target_pitch = pitch.max(self.min_pitch);
         }
     }
 
     pub fn snap_pitch(&mut self, pitch: f32) {
         if let Some(pitch) = finite_pitch(pitch) {
             self.cancel_drag();
-            self.pitch = pitch;
-            self.target_pitch = pitch;
+            self.pitch = pitch.max(self.min_pitch);
+            self.target_pitch = self.pitch;
+        }
+    }
+
+    pub fn set_min_pitch(&mut self, min_pitch: f32) {
+        if let Some(min_pitch) = finite_pitch(min_pitch) {
+            self.min_pitch = min_pitch;
+            self.pitch = self.pitch.max(min_pitch);
+            self.target_pitch = self.target_pitch.max(min_pitch);
         }
     }
 

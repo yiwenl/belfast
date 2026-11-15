@@ -51,7 +51,8 @@ const values = {
   windowHeight: 2.2,
   areaIntensity: 4,
   areaShadows: true,
-  directionalShadows: true,
+  directionalShadows: false,
+  fastAreaShadows: true,
   heightmap: false,
   debugView: 0,
   debugGain: 1.6,
@@ -109,6 +110,7 @@ function applyView() {
       values.areaIntensity,
       +values.areaShadows,
       +values.directionalShadows,
+      +values.fastAreaShadows,
     ]),
   );
   app?.setPaused(values.paused);
@@ -204,9 +206,15 @@ function createPane() {
     .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
     .on("change", applyView);
   aperture.addBinding(values, "areaShadows", { label: "Light shadows" }).on("change", applyView);
+  const fastAreaShadows = aperture
+    .addBinding(values, "fastAreaShadows", { label: "Fast area shadows" })
+    .on("change", applyView);
   aperture
     .addBinding(values, "directionalShadows", { label: "Directional shadows" })
-    .on("change", applyView);
+    .on("change", () => {
+      fastAreaShadows.disabled = values.directionalShadows;
+      applyView();
+    });
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];
@@ -315,7 +323,7 @@ function createPane() {
   cameraBindings.push(bounds, distance);
   for (const [key, label, min, max] of [
     ["yaw", "Orbit", -180, 180],
-    ["pitch", "Elevation", 5, 89],
+    ["pitch", "Elevation", 0, 89],
   ] as const)
     cameraBindings.push(
       camera.addBinding(values, key, { label, min, max, step: 1 }).on("change", applyCamera),

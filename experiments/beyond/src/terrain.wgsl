@@ -1,5 +1,5 @@
 struct Vertex {
-    @builtin(position) position: vec4<f32>,
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) grid_position: vec2<f32>,
     @location(1) world_position: vec3<f32>,
 };
@@ -22,9 +22,10 @@ fn pbr_output(color: vec3<f32>) -> vec3<f32> {
 }
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
+    let depth_tolerance = max(fwidth(in.position.z) * 2.0, 0.00001);
     if (in.world_position.z >= view.window_center.z) {
         let normal = normal_at(in.grid_position);
-        var lit = window_light(normal, in.world_position);
+        var lit = window_light(normal, in.world_position, in.position.xyz, depth_tolerance);
         let gap = in.world_position.z - view.window_center.z;
         let margin = view.window_size.xy * 0.5 - abs(in.world_position.xy - view.window_center.xy);
         let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, min(margin.x, margin.y));
