@@ -63,6 +63,7 @@ pub struct OrbitalControl {
     target_radius: f32,
     yaw: f32,
     target_yaw: f32,
+    yaw_limits: Option<[f32; 2]>,
     pitch: f32,
     target_pitch: f32,
     min_pitch: f32,
@@ -88,6 +89,7 @@ impl OrbitalControl {
             target_radius: options.radius,
             yaw: 0.0,
             target_yaw: 0.0,
+            yaw_limits: None,
             pitch: 0.0,
             target_pitch: 0.0,
             min_pitch: -PITCH_LIMIT as f32,
@@ -164,7 +166,7 @@ impl OrbitalControl {
                 let vertical_displacement = position[1] as f64 - start[1] as f64;
                 let sensitivity = self.rotate_sensitivity as f64;
                 self.target_yaw =
-                    normalize_yaw(start_yaw as f64 - horizontal_displacement * sensitivity) as f32;
+                    self.constrain_yaw(start_yaw as f64 - horizontal_displacement * sensitivity);
                 self.target_pitch =
                     clamp_pitch(start_pitch as f64 + vertical_displacement * sensitivity)
                         .max(self.min_pitch);
@@ -244,7 +246,16 @@ impl OrbitalControl {
             interpolate(self.radius, self.target_radius, interpolation),
             self.target_radius,
         );
-        self.yaw = interpolate_yaw(self.yaw, self.target_yaw, interpolation);
+        self.yaw = if let Some([min, max]) = self.yaw_limits {
+            // A bounded orbit must not take a shortcut through the back of the interval.
+            snap(
+                interpolate(self.yaw, self.target_yaw, interpolation),
+                self.target_yaw,
+            )
+            .clamp(min, max)
+        } else {
+            interpolate_yaw(self.yaw, self.target_yaw, interpolation)
+        };
         self.pitch = snap(
             interpolate(self.pitch, self.target_pitch, interpolation),
             self.target_pitch,
@@ -279,18 +290,33 @@ impl OrbitalControl {
     }
 
     pub fn set_yaw(&mut self, yaw: f32) {
-        if let Some(yaw) = finite_yaw(yaw) {
+        if yaw.is_finite() {
             self.cancel_drag();
-            self.target_yaw = yaw;
+            self.target_yaw = self.constrain_yaw(yaw as f64);
         }
     }
 
     pub fn snap_yaw(&mut self, yaw: f32) {
-        if let Some(yaw) = finite_yaw(yaw) {
+        if yaw.is_finite() {
             self.cancel_drag();
-            self.yaw = yaw;
-            self.target_yaw = yaw;
+            self.yaw = self.constrain_yaw(yaw as f64);
+            self.target_yaw = self.yaw;
         }
+    }
+
+    /// Restrict yaw to a non-wrapping interval in radians within [-PI, PI].
+    pub fn set_yaw_limits(&mut self, min: f32, max: f32) {
+        if !min.is_finite()
+            || !max.is_finite()
+            || min > max
+            || min < -std::f32::consts::PI
+            || max > std::f32::consts::PI
+        {
+            return;
+        }
+        self.yaw_limits = Some([min, max]);
+        self.yaw = self.yaw.clamp(min, max);
+        self.target_yaw = self.target_yaw.clamp(min, max);
     }
 
     pub fn set_pitch(&mut self, pitch: f32) {
@@ -333,6 +359,13 @@ impl OrbitalControl {
 
     fn cancel_drag(&mut self) {
         self.drag_mode = None;
+    }
+
+    fn constrain_yaw(&self, yaw: f64) -> f32 {
+        match self.yaw_limits {
+            Some([min, max]) => yaw.clamp(min as f64, max as f64) as f32,
+            None => normalize_yaw(yaw) as f32,
+        }
     }
 
     fn clamped_radius(&self, radius: f32) -> Option<f32> {
@@ -410,10 +443,6 @@ fn normalize_yaw(yaw: f64) -> f64 {
 
 fn clamp_pitch(pitch: f64) -> f32 {
     pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT) as f32
-}
-
-fn finite_yaw(yaw: f32) -> Option<f32> {
-    yaw.is_finite().then_some(normalize_yaw(yaw as f64) as f32)
 }
 
 fn finite_pitch(pitch: f32) -> Option<f32> {

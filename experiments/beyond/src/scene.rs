@@ -220,7 +220,7 @@ fn rgba16_texture(
     texture
 }
 fn noise_height_texture(device: &Device) -> wgpu::Texture {
-    const SIZE: usize = 128;
+    const SIZE: usize = 1024;
     let mut state = 0xa511e9b3_u32;
     let mut random = || {
         state ^= state << 13;
@@ -728,6 +728,7 @@ impl Scene {
             ..Default::default()
         })?;
         control.set_min_pitch(0.0);
+        control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
         control.snap_yaw(0.0);
         control.snap_pitch(12.0_f32.to_radians());
         control.update(0.0, &mut camera);

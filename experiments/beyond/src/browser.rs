@@ -389,6 +389,7 @@ impl ExperimentApp {
         })
         .map_err(js_error)?;
         self.scene.control.set_min_pitch(0.0);
+        self.scene.control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
         self.set_camera(0.0, 12.0, 28.0);
         self.set_projection(self.scene.orthographic, 42.0, 7.2)?;
         Ok(())

@@ -350,7 +350,7 @@ function createPane() {
     .on("change", applyCamera);
   cameraBindings.push(bounds, distance);
   for (const [key, label, min, max] of [
-    ["yaw", "Orbit", -180, 180],
+    ["yaw", "Orbit", -75, 75],
     ["pitch", "Elevation", 0, 89],
   ] as const)
     cameraBindings.push(
