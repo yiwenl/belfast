@@ -55,6 +55,11 @@ const values = {
   areaIntensity: 4,
   areaShadows: true,
   fastAreaShadows: true,
+  fog: true,
+  fogIntensity: 0.006,
+  fogSpeed: 0.006,
+  fogFrequency: 0.8,
+  fogSpread: 15,
   heightmap: false,
   debugView: 0,
   debugGain: 1.6,
@@ -116,6 +121,11 @@ function applyView() {
       +values.detailHeight,
       values.heightIntensity,
       values.heightUvScale,
+      +values.fog,
+      values.fogIntensity,
+      values.fogSpeed,
+      values.fogFrequency,
+      values.fogSpread,
     ]),
   );
   app?.setPaused(values.paused);
@@ -214,6 +224,16 @@ function createPane() {
   aperture
     .addBinding(values, "fastAreaShadows", { label: "Fast area shadows" })
     .on("change", applyView);
+
+  const fog = pane.addFolder({ title: "Volumetric fog" });
+  fog.addBinding(values, "fog", { label: "Enabled" }).on("change", applyView);
+  for (const [key, label, min, max, step] of [
+    ["fogIntensity", "Intensity", 0, 0.03, 0.001],
+    ["fogSpeed", "Speed", 0, 0.03, 0.001],
+    ["fogFrequency", "Noise frequency", 0.2, 3, 0.05],
+    ["fogSpread", "Spread (°)", 0, 45, 1],
+  ] as const)
+    fog.addBinding(values, key, { label, min, max, step }).on("change", applyView);
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];

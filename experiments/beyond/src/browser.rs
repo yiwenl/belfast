@@ -65,7 +65,9 @@ impl ExperimentApp {
             .first()
             .copied()
             .ok_or_else(|| js_error("Canvas has no supported alpha mode"))?;
-        let device = Device::from_wgpu(gpu, queue, color.format, Some(color.hdr));
+        // Let the attachment encode after blending so fog composites in linear RGB.
+        let view_format = color.format.add_srgb_suffix();
+        let device = Device::from_wgpu(gpu, queue, view_format, Some(color.hdr));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: color.format,
@@ -75,7 +77,7 @@ impl ExperimentApp {
             present_mode: wgpu::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
             alpha_mode,
-            view_formats: vec![],
+            view_formats: vec![view_format],
         };
         let scene = Scene::new(&device).map_err(js_error)?;
         Ok(Self {
@@ -158,7 +160,10 @@ impl ExperimentApp {
         };
         let view = frame
             .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(self.device.format()),
+                ..Default::default()
+            });
         self.scene.render(&self.device, &view);
         self.device.queue().present(frame);
         if reconfigure {
@@ -246,7 +251,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 22 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 27 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -278,6 +283,11 @@ impl ExperimentApp {
             0.0,
             0.0,
         ];
+        self.scene.fog_enabled = values[22] > 0.5;
+        self.scene.fog_intensity = values[23].clamp(0.0, 0.03);
+        self.scene.fog_speed = values[24].clamp(0.0, 0.03);
+        self.scene.fog_frequency = values[25].clamp(0.2, 3.0);
+        self.scene.fog_spread_degrees = values[26].clamp(0.0, 45.0);
         Ok(())
     }
 

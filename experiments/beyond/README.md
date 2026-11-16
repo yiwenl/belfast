@@ -46,11 +46,16 @@ With **Fast area shadows** off, each of the 16 light samples checks up to 32 pos
 
 The foreground/rear transition spans at most 20% of the smaller window dimension and narrows to zero at its edges. It blends the two lighting models in linear RGB before tone mapping so the mountain does not abruptly change brightness at the window plane. Its HDR contribution fades out as light intensity drops from 1 to 0, preserving a black foreground with the light off, and closes with the aperture when viewed from behind. This is an artistic transition, not an indirect-light simulation; the rear HDR rendering is unchanged.
 
+**Volumetric fog** adds a thin animated mist on the +Z side of the window. Sixteen steps integrate density and transmission through a frustum that starts at the window rectangle and expands over eight world units, preserving the window's aspect ratio. **Spread (°)** controls its vertical half-angle (0–45°, default 15°); zero makes its sides parallel. Density fades across the outer 15% of each cross-section and near both ends, with no density outside the frustum. A seeded 32³ noise texture supplies two scales of variation and drifts slowly in world space; changing speed is continuous, and speed zero freezes the drift independently of erosion. Noise frequency controls the size of the variations (higher means smaller). No density texture is regenerated each frame.
+
+The fog follows the window's position and size, with approximate scattering that fades with distance from its rectangle and responds to the area-light intensity. Camera depth stops it at terrain and the black base. It adds no density behind the window and leaves the rear HDR lighting unchanged, although foreground mist can appear in front of that view. The pass runs after terrain and before the height-map overlay; disabling fog, setting its intensity to zero, or turning the area light off skips it. This first version has no additional light-shadow rays or volumetric shafts. It uses sixteen full-resolution steps and conservative MSAA depth, so fine density details and silhouette edges are approximate.
+
 SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain removed. PNG capture and height-data JSON export remain; height data contains the terrain surface, with the base generated only for rendering.
 
 ## Controls
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
+- **Volumetric fog:** **Enabled**, **Intensity** (0–0.03, default 0.006), **Speed** (0–0.03 world units/second along the main drift axis, default 0.006; zero freezes it), **Noise frequency** (0.2–3, default 0.8), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
 - **Noise height map:** **Enabled**, **Intensity** (0–0.02 world units) and **UV scale** (2–8) adjust actual terrain displacement live without resetting erosion.

@@ -106,5 +106,8 @@ fn debug_fragment(in: Vertex) -> @location(0) vec4<f32> {
     if (view.screen.w > 3.5) { value = data.w / view.grid.z * 3.0; }
     if (view.screen.w < 1.5 || view.screen.w > 2.5) { value *= view.grid.w; }
     if (any(uv < vec2(0.008)) || any(uv > vec2(0.992))) { value = 0.3; }
-    return vec4(vec3(clamp(value, 0.0, 1.0)), 1.0);
+    var color = vec3(clamp(value, 0.0, 1.0));
+    // Keep the diagnostic's displayed values unchanged by the sRGB attachment.
+    if (OUTPUT_SRGB_ATTACHMENT) { color = srgb_to_linear(color); }
+    return vec4(color, 1.0);
 }

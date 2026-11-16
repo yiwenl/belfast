@@ -1,4 +1,4 @@
-use crate::input::SkeletonInput;
+use crate::{fog::Fog, input::SkeletonInput};
 use belfast::{
     rotation_from_to, BelfastResult, BindGroup, Buffer, BufferUsage, Compute, ComputeOptions,
     Device, EnvironmentMap, OrbitalControl, OrbitalControlOptions, OrthographicCamera,
@@ -33,6 +33,8 @@ struct ViewUniform {
     area_light: [f32; 4],
     height_detail: [f32; 4],
     base: [f32; 4],
+    inverse_matrix: [f32; 16],
+    fog: [f32; 4],
 }
 
 pub struct Scene {
@@ -70,6 +72,8 @@ pub struct Scene {
     area_shadow_depth: wgpu::TextureView,
     msaa_color: wgpu::TextureView,
     msaa_depth: wgpu::TextureView,
+    fog: Fog,
+    fog_phase: f32,
     width: u32,
     height: u32,
     pub steps: u32,
@@ -95,6 +99,11 @@ pub struct Scene {
     pub area_shadows: bool,
     pub fast_area_shadows: bool,
     pub height_detail: [f32; 4],
+    pub fog_enabled: bool,
+    pub fog_intensity: f32,
+    pub fog_speed: f32,
+    pub fog_frequency: f32,
+    pub fog_spread_degrees: f32,
 }
 
 fn buffer_entry(
@@ -288,7 +297,7 @@ fn depth_view(device: &Device, width: u32, height: u32, samples: u32) -> wgpu::T
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -548,6 +557,7 @@ impl Scene {
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
         let msaa_color = msaa_color(device, 2, 1);
+        let fog = Fog::new(device, &view_layout, &msaa_depth);
         let area_shadow_layout = device.gpu().create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("BeyondAreaShadowLayout"),
@@ -594,7 +604,8 @@ impl Scene {
         let make_pipeline = |label: &'static str,
                              vertex: &'static str,
                              fragment: &'static str,
-                             depth_write: bool,
+                             depth_write: Option<bool>,
+                             samples: u32,
                              cull_mode| {
             device
                 .gpu()
@@ -621,10 +632,10 @@ impl Scene {
                         cull_mode,
                         ..Default::default()
                     },
-                    depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_stencil: depth_write.map(|write| wgpu::DepthStencilState {
                         format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: Some(depth_write),
-                        depth_compare: Some(if depth_write {
+                        depth_write_enabled: Some(write),
+                        depth_compare: Some(if write {
                             wgpu::CompareFunction::LessEqual
                         } else {
                             wgpu::CompareFunction::Always
@@ -633,7 +644,7 @@ impl Scene {
                         bias: Default::default(),
                     }),
                     multisample: wgpu::MultisampleState {
-                        count: MSAA_SAMPLES,
+                        count: samples,
                         ..Default::default()
                     },
                     multiview_mask: None,
@@ -641,12 +652,14 @@ impl Scene {
                 })
         };
         let mesh_pipeline = make_pipeline(
-            "BeyondTerrain", "mesh_vertex", "mesh_fragment", true, Some(wgpu::Face::Back),
+            "BeyondTerrain", "mesh_vertex", "mesh_fragment", Some(true),
+            MSAA_SAMPLES, Some(wgpu::Face::Back),
         );
-        let window_pipeline =
-            make_pipeline("BeyondWindow", "window_vertex", "window_fragment", false, None);
+        let window_pipeline = make_pipeline(
+            "BeyondWindow", "window_vertex", "window_fragment", Some(false), MSAA_SAMPLES, None,
+        );
         let debug_pipeline =
-            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", false, None);
+            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", None, 1, None);
         let area_render_layout = device.gpu().create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("BeyondAreaShadowRenderLayout"),
@@ -753,6 +766,8 @@ impl Scene {
             area_shadow_depth,
             msaa_color,
             msaa_depth,
+            fog,
+            fog_phase: 0.0,
             width: 2,
             height: 1,
             steps: 0,
@@ -778,6 +793,11 @@ impl Scene {
             area_shadows: true,
             fast_area_shadows: true,
             height_detail: [0.011, 8.0, 0.0, 0.0],
+            fog_enabled: true,
+            fog_intensity: 0.006,
+            fog_speed: 0.006,
+            fog_frequency: 0.8,
+            fog_spread_degrees: 15.0,
         };
         scene.set_erosion(
             device,
@@ -847,12 +867,14 @@ impl Scene {
         self.camera.set_aspect(width as f32 / height as f32)?;
         self.msaa_color = msaa_color(device, width, height);
         self.msaa_depth = depth_view(device, width, height, MSAA_SAMPLES);
+        self.fog.resize(device, &self.msaa_depth);
         (self.area_shadow_color, self.area_shadow_depth, self.area_shadow_group) =
             area_shadow_targets(device, width, height, &self.area_shadow_layout);
         Ok(())
     }
     pub fn update(&mut self, device: &Device, delta_seconds: f32, _now_ms: f64) {
         self.control.update(delta_seconds, &mut self.camera);
+        self.fog_phase += delta_seconds * self.fog_speed;
         let yaw = self.light_yaw.to_radians();
         let pitch = self.light_pitch.to_radians();
         let light = [
@@ -941,11 +963,17 @@ impl Scene {
                 ],
                 height_detail: self.height_detail,
                 base: [base_bottom, 0.0, 0.0, 0.0],
+                inverse_matrix: inverse.to_cols_array(),
+                fog: [
+                    self.fog_intensity, self.fog_frequency, self.fog_phase,
+                    self.fog_spread_degrees.to_radians().tan(),
+                ],
             }],
             0,
         );
     }
     pub fn render(&mut self, device: &Device, target: &wgpu::TextureView) {
+        let fog_active = self.fog_enabled && self.fog_intensity > 0.0 && self.area_intensity > 0.0;
         let mut encoder = device
             .gpu()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1070,7 +1098,11 @@ impl Scene {
                         } else {
                             wgpu::LoadOp::Clear(1.0)
                         },
-                        store: wgpu::StoreOp::Discard,
+                        store: if fog_active {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: None,
                 }),
@@ -1085,19 +1117,38 @@ impl Scene {
             pass.draw(0..6, 0..1);
             pass.set_pipeline(&self.mesh_pipeline);
             pass.draw(0..mesh_vertices, 0..1);
-            if self.show_heightmap {
-                let width = self.width as f32;
-                let height = self.height as f32;
-                let size = (height * 0.22)
-                    .min(width * 0.2)
-                    .min((height - 24.0).max(1.0))
-                    .max(1.0);
-                let x = 12.0_f32.min((width - size).max(0.0));
-                let y = (height - size - 12.0).max(0.0);
-                pass.set_viewport(x, y, size, size, 0.0, 1.0);
-                pass.set_pipeline(&self.debug_pipeline);
-                pass.draw(0..3, 0..1);
-            }
+        }
+        if fog_active {
+            self.fog.render(&mut encoder, target, &self.view_group);
+        }
+        if self.show_heightmap {
+            // Keep the diagnostic overlay clear of the scene's fog.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("BeyondHeightmapOverlay"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.view_group, &[]);
+            pass.set_bind_group(1, &self.area_shadow_group, &[]);
+            let width = self.width as f32;
+            let height = self.height as f32;
+            let size = (height * 0.22)
+                .min(width * 0.2)
+                .min((height - 24.0).max(1.0))
+                .max(1.0);
+            let x = 12.0_f32.min((width - size).max(0.0));
+            let y = (height - size - 12.0).max(0.0);
+            pass.set_viewport(x, y, size, size, 0.0, 1.0);
+            pass.set_pipeline(&self.debug_pipeline);
+            pass.draw(0..3, 0..1);
         }
         device.queue().submit([encoder.finish()]);
     }

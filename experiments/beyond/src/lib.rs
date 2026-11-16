@@ -1,3 +1,4 @@
+mod fog;
 pub mod input;
 pub mod scene;
 
