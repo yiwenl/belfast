@@ -87,6 +87,21 @@ const cameraBindings: BindingApi[] = [];
 const trackedWindowBindings: BindingApi[] = [];
 const listeners = new AbortController();
 const kinetic = { enabled: true, xSpan: 12, offsetX: 0, widthScale: 1, smoothing: 0.18 };
+const post = {
+  ao: true,
+  aoIntensity: 0.6,
+  aoRadius: 0.35,
+  aoBias: 0.015,
+  aoPower: 1.5,
+  dof: true,
+  focus: 28,
+  aperture: 0.025,
+  maxBlur: 12,
+  bloom: true,
+  bloomIntensity: 0.08,
+  bloomRadius: 0.7,
+  bloomThreshold: 0.65,
+};
 const kineticInput = bindKineticWindow(kinetic, (x, width) => {
   values.windowX = x;
   values.windowWidth = width;
@@ -147,6 +162,25 @@ function applyWindow() {
     values.windowHeight,
   );
 }
+function applyPost() {
+  app?.setPostProcessing(
+    new Float32Array([
+      +post.ao,
+      post.aoIntensity,
+      post.aoRadius,
+      post.aoBias,
+      post.aoPower,
+      +post.dof,
+      post.focus,
+      post.aperture,
+      post.maxBlur,
+      +post.bloom,
+      post.bloomIntensity,
+      post.bloomRadius,
+      post.bloomThreshold,
+    ]),
+  );
+}
 function applyKinetic() {
   for (const binding of trackedWindowBindings) binding.disabled = kinetic.enabled;
   kineticInput.setEnabled(kinetic.enabled, values.windowX, values.windowWidth);
@@ -196,6 +230,7 @@ async function saveHeights() {
     const settings = {
       ...values,
       kinetic: { ...kinetic },
+      post: { ...post },
       steps: app.steps(),
       camera: Array.from(app.cameraState()),
     };
@@ -278,6 +313,35 @@ function createPane() {
     ["fogSpread", "Spread (°)", 0, 45, 1],
   ] as const)
     fog.addBinding(values, key, { label, min, max, step }).on("change", applyView);
+
+  const effects = pane.addFolder({ title: "Post-processing" });
+  const ao = effects.addFolder({ title: "Ambient occlusion", expanded: false });
+  ao.addBinding(post, "ao", { label: "Enabled" }).on("change", applyPost);
+  for (const [key, label, min, max, step] of [
+    ["aoIntensity", "Intensity", 0, 2, 0.05],
+    ["aoRadius", "Radius", 0.02, 2, 0.01],
+    ["aoBias", "Bias", 0, 0.1, 0.001],
+    ["aoPower", "Power", 0.5, 4, 0.05],
+  ] as const)
+    ao.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
+
+  const dof = effects.addFolder({ title: "Depth of field", expanded: false });
+  dof.addBinding(post, "dof", { label: "Enabled" }).on("change", applyPost);
+  for (const [key, label, min, max, step] of [
+    ["focus", "Focus distance", 0.1, 80, 0.1],
+    ["aperture", "Aperture", 0, 0.1, 0.001],
+    ["maxBlur", "Max blur (px)", 0, 32, 1],
+  ] as const)
+    dof.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
+
+  const bloom = effects.addFolder({ title: "Bloom", expanded: false });
+  bloom.addBinding(post, "bloom", { label: "Enabled" }).on("change", applyPost);
+  for (const [key, label, min, max, step] of [
+    ["bloomIntensity", "Intensity", 0, 0.3, 0.005],
+    ["bloomRadius", "Radius", 0, 1, 0.01],
+    ["bloomThreshold", "Threshold", 0, 1, 0.01],
+  ] as const)
+    bloom.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];
@@ -473,6 +537,7 @@ async function start() {
     applyCamera();
     applyProjection();
     applyWindow();
+    applyPost();
     message("Loading environment…");
     const response = await fetch(`${import.meta.env.BASE_URL}ludwikowice_farmland_2k.hdr`, {
       signal: listeners.signal,

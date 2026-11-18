@@ -181,7 +181,7 @@ impl Fog {
                     module: &module,
                     entry_point: Some("fog_fragment"),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: device.format(),
+                        format: crate::post::COLOR_FORMAT,
                         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],

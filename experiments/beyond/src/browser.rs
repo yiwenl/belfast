@@ -291,6 +291,28 @@ impl ExperimentApp {
         Ok(())
     }
 
+    #[wasm_bindgen(js_name = setPostProcessing)]
+    pub fn set_post_processing(&mut self, values: &[f32]) -> Result<(), JsValue> {
+        if values.len() != 13 || values.iter().any(|v| !v.is_finite()) {
+            return Err(js_error("Invalid post-processing settings"));
+        }
+        let post = &mut self.scene.post.settings;
+        post.ao_enabled = values[0] > 0.5;
+        post.ao_intensity = values[1].clamp(0.0, 2.0);
+        post.ao_radius = values[2].clamp(0.02, 2.0);
+        post.ao_bias = values[3].clamp(0.0, 0.1);
+        post.ao_power = values[4].clamp(0.5, 4.0);
+        post.dof_enabled = values[5] > 0.5;
+        post.focus = values[6].clamp(0.1, 80.0);
+        post.aperture = values[7].clamp(0.0, 0.1);
+        post.max_blur = values[8].clamp(0.0, 32.0);
+        post.bloom_enabled = values[9] > 0.5;
+        post.bloom_intensity = values[10].clamp(0.0, 0.3);
+        post.bloom_radius = values[11].clamp(0.0, 1.0);
+        post.bloom_threshold = values[12].clamp(0.0, 1.0);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = setWindow)]
     pub fn set_window(
         &mut self,

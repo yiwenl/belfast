@@ -1,4 +1,8 @@
-use crate::{fog::Fog, input::SkeletonInput};
+use crate::{
+    fog::Fog,
+    input::SkeletonInput,
+    post::{PostProcess, COLOR_FORMAT},
+};
 use belfast::{
     rotation_from_to, BelfastResult, BindGroup, Buffer, BufferUsage, Compute, ComputeOptions,
     Device, EnvironmentMap, OrbitalControl, OrbitalControlOptions, OrthographicCamera,
@@ -73,6 +77,7 @@ pub struct Scene {
     msaa_color: wgpu::TextureView,
     msaa_depth: wgpu::TextureView,
     fog: Fog,
+    pub post: PostProcess,
     fog_phase: f32,
     last_fog_initial: Option<bool>,
     width: u32,
@@ -356,7 +361,7 @@ fn msaa_color(device: &Device, width: u32, height: u32) -> wgpu::TextureView {
             mip_level_count: 1,
             sample_count: MSAA_SAMPLES,
             dimension: wgpu::TextureDimension::D2,
-            format: device.format(),
+            format: COLOR_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
@@ -561,6 +566,7 @@ impl Scene {
         let fog = Fog::new(
             device, &view_layout, &view_uniform, &display_terrain, &msaa_depth,
         );
+        let post = PostProcess::new(device, &msaa_depth);
         let area_shadow_layout = device.gpu().create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("BeyondAreaShadowLayout"),
@@ -609,7 +615,8 @@ impl Scene {
                              fragment: &'static str,
                              depth_write: Option<bool>,
                              samples: u32,
-                             cull_mode| {
+                             cull_mode,
+                             format| {
             device
                 .gpu()
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -625,7 +632,7 @@ impl Scene {
                         module: &module,
                         entry_point: Some(fragment),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: device.format(),
+                            format,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -656,13 +663,13 @@ impl Scene {
         };
         let mesh_pipeline = make_pipeline(
             "BeyondTerrain", "mesh_vertex", "mesh_fragment", Some(true),
-            MSAA_SAMPLES, Some(wgpu::Face::Back),
+            MSAA_SAMPLES, Some(wgpu::Face::Back), COLOR_FORMAT,
         );
         let window_pipeline = make_pipeline(
-            "BeyondWindow", "window_vertex", "window_fragment", Some(false), MSAA_SAMPLES, None,
+            "BeyondWindow", "window_vertex", "window_fragment", Some(false), MSAA_SAMPLES, None, COLOR_FORMAT,
         );
         let debug_pipeline =
-            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", None, 1, None);
+            make_pipeline("BeyondHeightmap", "debug_vertex", "debug_fragment", None, 1, None, device.format());
         let area_render_layout = device.gpu().create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("BeyondAreaShadowRenderLayout"),
@@ -771,6 +778,7 @@ impl Scene {
             msaa_color,
             msaa_depth,
             fog,
+            post,
             fog_phase: 0.0,
             last_fog_initial: None,
             width: 2,
@@ -873,6 +881,7 @@ impl Scene {
         self.msaa_color = msaa_color(device, width, height);
         self.msaa_depth = depth_view(device, width, height, MSAA_SAMPLES);
         self.fog.resize(device, &self.msaa_depth);
+        self.post.resize(device, &self.msaa_depth, width, height);
         (self.area_shadow_color, self.area_shadow_depth, self.area_shadow_group) =
             area_shadow_targets(device, width, height, &self.area_shadow_layout);
         Ok(())
@@ -920,6 +929,15 @@ impl Scene {
         };
         // Extend below the whole visible frustum so the base has no visible lower edge.
         let inverse = Mat4::from_cols_array(&matrix).inverse();
+        let camera_view = Mat4::from_cols_array(&self.camera.view_matrix());
+        self.post.update(
+            device,
+            camera_view * inverse,
+            camera_view,
+            !self.orthographic,
+            self.window_center,
+            self.window_size,
+        );
         let mut base_bottom = -0.6_f32;
         for z in [0.0, 1.0] {
             for y in [-1.0, 1.0] {
@@ -1094,7 +1112,7 @@ impl Scene {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.msaa_color,
                     depth_slice: None,
-                    resolve_target: Some(target),
+                    resolve_target: Some(self.post.scene_target()),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Discard,
@@ -1108,7 +1126,7 @@ impl Scene {
                         } else {
                             wgpu::LoadOp::Clear(1.0)
                         },
-                        store: if fog_active {
+                        store: if fog_active || self.post.needs_depth() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -1128,11 +1146,13 @@ impl Scene {
             pass.set_pipeline(&self.mesh_pipeline);
             pass.draw(0..mesh_vertices, 0..1);
         }
+        let fog_target = self.post.before_fog(&mut encoder);
         if fog_active {
-            self.fog.render(&mut encoder, target, &self.view_group);
+            self.fog.render(&mut encoder, fog_target, &self.view_group);
         }
+        self.post.finish(&mut encoder, target);
         if self.show_heightmap {
-            // Keep the diagnostic overlay clear of the scene's fog.
+            // Keep the diagnostic overlay clear of fog and lens effects.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BeyondHeightmapOverlay"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

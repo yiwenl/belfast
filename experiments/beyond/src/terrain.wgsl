@@ -47,9 +47,8 @@ fn mesh_vertex(@builtin(vertex_index) id: u32) -> Vertex {
     return out;
 }
 fn pbr_output(color: vec3<f32>) -> vec3<f32> {
-    let mapped = tone_map(color);
-    if (OUTPUT_SRGB_ATTACHMENT) { return mapped; }
-    return linear_to_srgb(mapped);
+    // Post-processing filters linear color and performs the display transfer once at the end.
+    return tone_map(color);
 }
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {

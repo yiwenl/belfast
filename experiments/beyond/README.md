@@ -54,11 +54,24 @@ The fog follows the window's position and size, with approximate scattering that
 
 SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain removed. PNG capture and height-data JSON export remain; height data contains the terrain surface, with the base generated only for rendering.
 
+## Post-processing
+
+The pass order follows [Codevember 2026's pipeline](https://spite.github.io/codevember-2026/modules/pipeline/explainer.html): terrain → ambient occlusion → fog → depth of field → bloom → display. The implementation is local Rust/WGSL and retains Beyond's existing tone mapping and exposure. Color filtering uses linear RGBA16F intermediates, with the sRGB display conversion only at the end. The height-map overlay is drawn afterward, and PNG exports include the effects. Height-data exports also include their settings.
+
+- **Ambient occlusion:** half-resolution screen-space horizon sampling (eight directions, four steps each), reconstructed normals from depth, and a depth-aware blur/upscale. It darkens creases in the rendered surface before fog is added. Radius and bias are in world units. This is screen-space AO, so hidden/offscreen terrain cannot contribute; it is not the reference's temporal GTAO/GI implementation.
+- **Depth of field:** half-resolution signed circle of confusion, tile-based foreground blur expansion, and an adaptive disc gather of 8–48 samples. Focus distance is measured along the camera's view direction in world units. Perspective uses a thin-lens depth ratio; orthographic mode uses a linear artistic focus ramp. Max blur is a radius in render pixels, capped at 32. Aperture zero or Max blur zero bypasses it. This uses the moving-view gather approach, without the reference's accumulated lens renders. Inside the aperture, sky has far-plane depth and visible terrain supplies its own depth. Outside it, a lens-only black occluder at the window plane replaces hidden rear depths, while nearer foreground terrain keeps its actual depth. This keeps the aperture edge consistent where sky meets mountains, follows window/camera movement in both projections, and leaves AO, fog occlusion and lighting depth unchanged. The fog's lens blur follows the surface/background depth rather than a separate volume depth.
+- **Bloom:** up to six downsampled levels with tent filtering, soft threshold, and normalized upsampling. Intensity redistributes the selected highlights into the blur rather than raising the scene's exposure. Radius controls how much the wider levels contribute. Threshold is in the existing tone-mapped linear range (0–1), not raw HDR radiance.
+
+Each effect has its own toggle and skips its passes when disabled or at zero intensity/aperture. All three start enabled with restrained settings. Turning all off preserves the existing tone curve; the float offscreen resolve can differ slightly at antialiased edges from the previous direct-to-screen path.
+
 ## Controls
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
 - **Kinetic window:** **Enabled** (default on), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), connection status and tracked hand count. Tracking controls Window X and Width; disabling it holds the current window and restores manual control.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
+- **Post-processing → Ambient occlusion:** **Enabled**, **Intensity** (0–2, default 0.6), **Radius** (0.02–2, default 0.35), **Bias** (0–0.1, default 0.015), **Power** (0.5–4, default 1.5).
+- **Post-processing → Depth of field:** **Enabled**, **Focus distance** (0.1–80, default 28), **Aperture** (0–0.1, default 0.025), **Max blur (px)** (0–32, default 12). Larger aperture increases blur away from the focus plane.
+- **Post-processing → Bloom:** **Enabled**, **Intensity** (0–0.3, default 0.08), **Radius** (0–1, default 0.7), **Threshold** (0–1, default 0.65). Lower threshold includes more of the image. All post controls update live without resetting erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
 - **Noise height map:** **Enabled**, **Intensity** (0–0.02 world units) and **UV scale** (2–8) adjust actual terrain displacement live without resetting erosion.
