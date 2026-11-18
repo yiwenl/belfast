@@ -15,7 +15,7 @@ const values = {
   rangeMode: 0,
   height: 2.8,
   width: 0.5,
-  rounding: 0.12,
+  rounding: 0,
   levels: 3,
   direction: -145,
   noise: 0.095,
@@ -37,34 +37,34 @@ const values = {
     ? Math.max(0, Math.min(50000, Math.floor(requestedSteps)))
     : 2400,
   before: false,
-  lightYaw: 0,
-  lightPitch: 35,
+  lightYaw: -74,
+  lightPitch: 17,
   roughness: 1,
-  envGain: 1,
+  envGain: 1.05,
   metallic: 0,
   shadows: false,
   meshColor: "#999999",
   detailHeight: true,
-  heightIntensity: 0.011,
-  heightUvScale: 8,
+  heightIntensity: 0.018,
+  heightUvScale: 2,
   windowX: 0,
   windowY: 1.5,
   windowZ: 0,
-  windowWidth: 3.6,
-  windowHeight: 2.2,
-  areaIntensity: 4,
+  windowWidth: 5,
+  windowHeight: 3.5,
+  areaIntensity: 8.3,
   areaShadows: true,
   fastAreaShadows: true,
   fog: true,
-  fogIntensity: 0.006,
-  fogSpeed: 0.006,
-  fogFrequency: 0.8,
+  fogIntensity: 0.023,
+  fogSpeed: 0.019,
+  fogFrequency: 2.05,
   fogSpread: 15,
   heightmap: false,
   debugView: 0,
   debugGain: 1.6,
-  yaw: 0,
-  pitch: 12,
+  yaw: 4.33746862411499,
+  pitch: 7.048839569091797,
   distance: 28,
   orthographic: true,
   fov: 42,
@@ -228,8 +228,8 @@ function createPane() {
   const fog = pane.addFolder({ title: "Volumetric fog" });
   fog.addBinding(values, "fog", { label: "Enabled" }).on("change", applyView);
   for (const [key, label, min, max, step] of [
-    ["fogIntensity", "Intensity", 0, 0.03, 0.001],
-    ["fogSpeed", "Speed", 0, 0.03, 0.001],
+    ["fogIntensity", "Intensity", 0, 0.1, 0.001],
+    ["fogSpeed", "Speed", 0, 0.1, 0.001],
     ["fogFrequency", "Noise frequency", 0.2, 3, 0.05],
     ["fogSpread", "Spread (°)", 0, 45, 1],
   ] as const)
@@ -363,7 +363,13 @@ function createPane() {
     applyProjection();
   });
   camera.addButton({ title: "Reset camera" }).on("click", () => {
-    Object.assign(values, { yaw: 0, pitch: 12, distance: 28, fov: 42, orthoBound: 7.2 });
+    Object.assign(values, {
+      yaw: 4.33746862411499,
+      pitch: 7.048839569091797,
+      distance: 28,
+      fov: 42,
+      orthoBound: 7.2,
+    });
     app?.resetCamera();
     pane?.refresh();
   });

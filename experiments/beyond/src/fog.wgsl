@@ -1,6 +1,7 @@
 @group(1) @binding(0) var scene_depth: texture_depth_multisampled_2d;
 @group(1) @binding(1) var density_noise: texture_3d<f32>;
 @group(1) @binding(2) var noise_sampler: sampler;
+@group(1) @binding(3) var<storage, read> mountain_peak: vec4<f32>;
 
 @vertex fn fog_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let p = array(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
@@ -15,6 +16,10 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
 @fragment fn fog_fragment(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     let toward_camera = view.eye.xyz - view.window_center.xyz * view.eye.w;
     if (toward_camera.z <= 0.0) { return vec4(0.0); }
+    let source = vec3(mountain_peak.x * 0.5, view.window_center.y, mountain_peak.z);
+    let to_window = view.window_center.xyz - source;
+    if (to_window.z <= 0.0001) { return vec4(0.0); }
+    let axis = normalize(to_window);
     // The nearest MSAA sample conservatively stops fog at silhouettes and the black base.
     var depth = 1.0;
     for (var sample = 0u; sample < textureNumSamples(scene_depth); sample++) {
@@ -27,11 +32,12 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     if (ray_length < 0.0001) { return vec4(0.0); }
     let direction = (end - origin) / ray_length;
     let half_window = view.window_size.xy * 0.5;
-    // Preserve the window's aspect ratio as the frustum opens toward +Z.
+    // Spread stays independent of steering, with cross-sections parallel to the window.
     let spread = vec2(half_window.x / half_window.y, 1.0) * view.fog.w;
     let far_half = half_window + spread * 8.0;
-    let lower = vec3(view.window_center.xy - far_half, view.window_center.z);
-    let upper = vec3(view.window_center.xy + far_half, view.window_center.z + 8.0);
+    let far_center = view.window_center.xyz + axis * 8.0;
+    let lower = vec3(min(view.window_center.xy - half_window, far_center.xy - far_half), view.window_center.z);
+    let upper = vec3(max(view.window_center.xy + half_window, far_center.xy + far_half), far_center.z);
     let ray_sign = select(vec3(-1.0), vec3(1.0), direction >= vec3(0.0));
     let inverse_direction = ray_sign / max(abs(direction), vec3(0.000001));
     let a = (lower - origin) * inverse_direction;
@@ -50,16 +56,24 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     for (var i = 0u; i < 16u; i++) {
         let p = origin + direction * (start + (f32(i) + jitter) * step_length);
         let gap = p.z - view.window_center.z;
-        let half_extent = half_window + spread * gap;
-        let edge = abs(p.xy - view.window_center.xy) / half_extent;
-        let sides = vec2(1.0) - smoothstep(vec2(0.85), vec2(1.0), edge);
-        let envelope = sides.x * sides.y
-            * smoothstep(0.0, 0.12, gap) * (1.0 - smoothstep(5.0, 8.0, gap));
+        let travel = gap / axis.z;
+        if (travel < 0.0 || travel > 8.0) { continue; }
+        let center = view.window_center.xy + axis.xy * travel;
+        let half_extent = half_window + spread * travel;
+        let edge = abs(p.xy - center) / half_extent;
+        // Broad quintic fades soften the sides and both ends of the volume.
+        let fade = clamp(vec4((vec2(1.0) - edge) / 0.6, travel / 0.5, (8.0 - travel) / 5.0),
+            vec4(0.0), vec4(1.0));
+        let soft = fade * fade * fade * (fade * (fade * 6.0 - 15.0) + 10.0);
+        let envelope = soft.x * soft.y * soft.z * soft.w;
         if (envelope <= 0.0) { continue; }
         let uv = (p - vec3(1.0, 0.15, 0.35) * view.fog.z) * view.fog.y / 32.0;
         let coarse = textureSampleLevel(density_noise, noise_sampler, uv, 0.0).r;
         let fine = textureSampleLevel(density_noise, noise_sampler, uv * 2.03 + vec3(0.37), 0.0).r;
-        let density = view.fog.x * envelope * (0.15 + 0.85 * smoothstep(0.2, 0.8, mix(coarse, fine, 0.25)));
+        var density = view.fog.x * envelope * (0.15 + 0.85 * smoothstep(0.2, 0.8, mix(coarse, fine, 0.25)));
+        density *= 3.0;
+        // Halve density per world unit above the floor at Y = 0.
+        density *= exp2(-max(p.y, 0.0));
         let outside = max(abs(p.xy - view.window_center.xy) - half_window, vec2(0.0));
         let distance_squared = dot(outside, outside) + gap * gap;
         let area = view.window_size.x * view.window_size.y;

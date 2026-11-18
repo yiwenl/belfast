@@ -1,4 +1,4 @@
-use belfast::Device;
+use belfast::{BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device};
 
 pub struct Fog {
     pipeline: wgpu::RenderPipeline,
@@ -6,14 +6,48 @@ pub struct Fog {
     group: wgpu::BindGroup,
     noise: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    peak: Buffer,
+    peak_compute: Compute,
+    peak_group: BindGroup,
 }
 
 impl Fog {
     pub fn new(
         device: &Device,
         view_layout: &wgpu::BindGroupLayout,
+        view_uniform: &Buffer,
+        terrain: &Buffer,
         depth: &wgpu::TextureView,
     ) -> Self {
+        let peak = Buffer::create(device, 16, BufferUsage::storage(), "BeyondFogPeak");
+        let peak_compute = Compute::new(
+            device,
+            &format!(
+                "{}\n{}",
+                include_str!("common.wgsl"),
+                include_str!("peak.wgsl")
+            ),
+            ComputeOptions::new("BeyondFogPeak"),
+        );
+        let peak_group = BindGroup::create(
+            device,
+            &peak_compute.get_bind_group_layout(0),
+            &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: view_uniform.gpu().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: terrain.gpu().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: peak.gpu().as_entire_binding(),
+                },
+            ],
+            "BeyondFogPeakGroup",
+        );
         let texture = device.gpu().create_texture(&wgpu::TextureDescriptor {
             label: Some("BeyondFogNoise"),
             size: wgpu::Extent3d {
@@ -98,9 +132,19 @@ impl Fog {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
                 ],
             });
-        let group = Self::bind_group(device, &layout, depth, &noise, &sampler);
+        let group = Self::bind_group(device, &layout, depth, &noise, &sampler, &peak);
         let module = device
             .gpu()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -155,6 +199,9 @@ impl Fog {
             group,
             noise,
             sampler,
+            peak,
+            peak_compute,
+            peak_group,
         }
     }
 
@@ -164,6 +211,7 @@ impl Fog {
         depth: &wgpu::TextureView,
         noise: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
+        peak: &Buffer,
     ) -> wgpu::BindGroup {
         device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("BeyondFogGroup"),
@@ -181,12 +229,23 @@ impl Fog {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: peak.gpu().as_entire_binding(),
+                },
             ],
         })
     }
 
     pub fn resize(&mut self, device: &Device, depth: &wgpu::TextureView) {
-        self.group = Self::bind_group(device, &self.layout, depth, &self.noise, &self.sampler);
+        self.group = Self::bind_group(
+            device, &self.layout, depth, &self.noise, &self.sampler, &self.peak,
+        );
+    }
+
+    pub fn update_peak(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.peak_compute
+            .run(encoder, Some(&self.peak_group), [1, 1, 1], None);
     }
 
     pub fn render(

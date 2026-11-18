@@ -284,8 +284,8 @@ impl ExperimentApp {
             0.0,
         ];
         self.scene.fog_enabled = values[22] > 0.5;
-        self.scene.fog_intensity = values[23].clamp(0.0, 0.03);
-        self.scene.fog_speed = values[24].clamp(0.0, 0.03);
+        self.scene.fog_intensity = values[23].clamp(0.0, 0.1);
+        self.scene.fog_speed = values[24].clamp(0.0, 0.1);
         self.scene.fog_frequency = values[25].clamp(0.2, 3.0);
         self.scene.fog_spread_degrees = values[26].clamp(0.0, 45.0);
         Ok(())
@@ -390,7 +390,7 @@ impl ExperimentApp {
         .map_err(js_error)?;
         self.scene.control.set_min_pitch(0.0);
         self.scene.control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
-        self.set_camera(0.0, 12.0, 28.0);
+        self.set_camera(4.3374686, 7.0488396, 28.0);
         self.set_projection(self.scene.orthographic, 42.0, 7.2)?;
         Ok(())
     }

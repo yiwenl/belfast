@@ -74,6 +74,7 @@ pub struct Scene {
     msaa_depth: wgpu::TextureView,
     fog: Fog,
     fog_phase: f32,
+    last_fog_initial: Option<bool>,
     width: u32,
     height: u32,
     pub steps: u32,
@@ -557,7 +558,9 @@ impl Scene {
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
         let msaa_color = msaa_color(device, 2, 1);
-        let fog = Fog::new(device, &view_layout, &msaa_depth);
+        let fog = Fog::new(
+            device, &view_layout, &view_uniform, &display_terrain, &msaa_depth,
+        );
         let area_shadow_layout = device.gpu().create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("BeyondAreaShadowLayout"),
@@ -729,8 +732,8 @@ impl Scene {
         })?;
         control.set_min_pitch(0.0);
         control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
-        control.snap_yaw(0.0);
-        control.snap_pitch(12.0_f32.to_radians());
+        control.snap_yaw(4.3374686_f32.to_radians());
+        control.snap_pitch(7.0488396_f32.to_radians());
         control.update(0.0, &mut camera);
         let scene = Self {
             camera,
@@ -769,6 +772,7 @@ impl Scene {
             msaa_depth,
             fog,
             fog_phase: 0.0,
+            last_fog_initial: None,
             width: 2,
             height: 1,
             steps: 0,
@@ -781,23 +785,23 @@ impl Scene {
             debug_mode: 0.0,
             debug_gain: 1.6,
             terrain_height: 2.8,
-            light_yaw: 0.0,
-            light_pitch: 35.0,
+            light_yaw: -74.0,
+            light_pitch: 17.0,
             roughness: 1.0,
-            env_gain: 1.0,
+            env_gain: 1.05,
             metallic: 0.0,
             mesh_color: [0.6, 0.6, 0.6, 1.0],
             shadows: false,
             window_center: [0.0, 1.5, 0.0, 0.0],
-            window_size: [3.6, 2.2, 0.0, 0.0],
-            area_intensity: 4.0,
+            window_size: [5.0, 3.5, 0.0, 0.0],
+            area_intensity: 8.3,
             area_shadows: true,
             fast_area_shadows: true,
-            height_detail: [0.011, 8.0, 0.0, 0.0],
+            height_detail: [0.018, 2.0, 0.0, 0.0],
             fog_enabled: true,
-            fog_intensity: 0.006,
-            fog_speed: 0.006,
-            fog_frequency: 0.8,
+            fog_intensity: 0.023,
+            fog_speed: 0.019,
+            fog_frequency: 2.05,
             fog_spread_degrees: 15.0,
         };
         scene.set_erosion(
@@ -1014,6 +1018,11 @@ impl Scene {
                 None,
             );
             self.last_height_detail = Some(self.height_detail);
+            self.last_fog_initial = None;
+        }
+        if fog_active && self.last_fog_initial != Some(self.show_initial) {
+            self.fog.update_peak(&mut encoder);
+            self.last_fog_initial = Some(self.show_initial);
         }
         let fast_area_shadows = self.fast_area_shadows
             && self.area_shadows
