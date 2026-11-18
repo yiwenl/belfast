@@ -57,6 +57,7 @@ SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain
 ## Controls
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
+- **Kinetic window:** **Enabled** (default on), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), connection status and tracked hand count. Tracking controls Window X and Width; disabling it holds the current window and restores manual control.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
@@ -69,5 +70,22 @@ SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain
 - **Status:** simulation steps, FPS and errors. Initialization/rendering errors automatically expand this folder.
 
 The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.
+
+## Kinetic Station window control
+
+The browser receives Kinetic Station's `skeleton` messages through the same-origin `/kinetic-ws` proxy. The default upstream is `ws://192.168.1.135:8787`; override it with `KINETIC_WS_URL` when starting the dev or preview server. HTTPS preview clients use WSS to the proxy. A separately hosted static build needs the same proxy route. No local camera or tracking model is started in Beyond.
+
+Image-space landmarks are normalized by the source video dimensions. Station already applies mirroring, so X is not flipped again. The body center is the average of both shoulders and both hips, falling back to the shoulder midpoint when the hips are unavailable in upper-body framing; each palm is estimated from its wrist, index and pinky landmarks. All required points must be inside the video and have visibility of at least 0.5 when a score is supplied. This uses body-pose landmarks rather than a dedicated hand model.
+
+With normalized body center `c` and palm positions `l` and `r`, the target window is:
+
+```text
+X     = (c − 0.5) × X span + X offset
+Width = |r − l| × X span × Width scale
+```
+
+The body center remains the window center even when the hands are asymmetric. X is limited to −6…6 and width to 0.25…12. Window Y, Z and height remain adjustable, and the aperture, area light, shadows and fog all follow the resulting rectangle.
+
+The center and both palm positions are animated independently at render-frame rate with exponential smoothing, including initial acquisition and reacquisition. Smoothing is a time constant in seconds: higher values respond more slowly; zero applies samples directly. Mapping changes are smoothed too. Missing/low-confidence landmarks, invalid frames or a stream gap over 500 ms hold the last displayed window. The connection retries after disconnecting, suspends while the page is hidden, and closes when tracking is disabled or the page is disposed. Height-data exports include the mapping settings and effective window position/width.
 
 Per request, no tests are added or run for this stage. Validation is limited to build/startup errors; visual assessment belongs to the user.

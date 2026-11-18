@@ -2,6 +2,7 @@ import init, { ExperimentApp } from "../pkg/experiment";
 import { Pane } from "tweakpane";
 import type { BindingApi, FolderApi } from "@tweakpane/core";
 import { bindOrbitInput } from "./input";
+import { bindKineticWindow } from "./kinetic-window";
 import { generateTerrain } from "./terrain";
 import { DEFAULT_HASH, newHash } from "./hash";
 import { download, savePng } from "./export";
@@ -83,7 +84,14 @@ let frames = 0;
 let lastMeter = performance.now();
 let refreshingCamera = false;
 const cameraBindings: BindingApi[] = [];
+const trackedWindowBindings: BindingApi[] = [];
 const listeners = new AbortController();
+const kinetic = { enabled: true, xSpan: 12, offsetX: 0, widthScale: 1, smoothing: 0.18 };
+const kineticInput = bindKineticWindow(kinetic, (x, width) => {
+  values.windowX = x;
+  values.windowWidth = width;
+  applyWindow();
+});
 
 function message(text: string) {
   feedback.status = text;
@@ -139,6 +147,10 @@ function applyWindow() {
     values.windowHeight,
   );
 }
+function applyKinetic() {
+  for (const binding of trackedWindowBindings) binding.disabled = kinetic.enabled;
+  kineticInput.setEnabled(kinetic.enabled, values.windowX, values.windowWidth);
+}
 function applyErosion() {
   app?.setErosion(
     new Float32Array([
@@ -181,7 +193,12 @@ function capturePng() {
 async function saveHeights() {
   if (!app) return;
   try {
-    const settings = { ...values, steps: app.steps(), camera: Array.from(app.cameraState()) };
+    const settings = {
+      ...values,
+      kinetic: { ...kinetic },
+      steps: app.steps(),
+      camera: Array.from(app.cameraState()),
+    };
     const data = (await app.readHeights()) as Float32Array;
     if (disposed) return;
     download(
@@ -215,8 +232,15 @@ function createPane() {
     ["windowX", "Position X", -6, 6, 0.05],
     ["windowY", "Position Y", -1, 6, 0.05],
     ["windowZ", "Position Z", -6, 6, 0.05],
-  ] as const)
-    aperture.addBinding(values, key, { label, min, max, step }).on("change", applyWindow);
+  ] as const) {
+    const binding = aperture
+      .addBinding(values, key, { label, min, max, step })
+      .on("change", applyWindow);
+    if (key === "windowX" || key === "windowWidth") {
+      binding.disabled = kinetic.enabled;
+      trackedWindowBindings.push(binding);
+    }
+  }
   aperture
     .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
     .on("change", applyView);
@@ -224,6 +248,26 @@ function createPane() {
   aperture
     .addBinding(values, "fastAreaShadows", { label: "Fast area shadows" })
     .on("change", applyView);
+
+  const tracking = pane.addFolder({ title: "Kinetic window" });
+  tracking.addBinding(kinetic, "enabled", { label: "Enabled" }).on("change", applyKinetic);
+  for (const [key, label, min, max, step] of [
+    ["xSpan", "X span", 1, 24, 0.1],
+    ["offsetX", "X offset", -6, 6, 0.05],
+    ["widthScale", "Width scale", 0.1, 3, 0.05],
+    ["smoothing", "Smoothing (s)", 0, 1, 0.01],
+  ] as const)
+    tracking.addBinding(kinetic, key, { label, min, max, step });
+  tracking.addBinding(kineticInput.status, "connection", {
+    label: "Status",
+    readonly: true,
+    interval: 250,
+  });
+  tracking.addBinding(kineticInput.status, "hands", {
+    label: "Tracked hands",
+    readonly: true,
+    interval: 250,
+  });
 
   const fog = pane.addFolder({ title: "Volumetric fog" });
   fog.addBinding(values, "fog", { label: "Enabled" }).on("change", applyView);
@@ -404,6 +448,7 @@ function dispose() {
   disposed = true;
   cancelAnimationFrame(frameId);
   listeners.abort();
+  kineticInput.dispose();
   detach?.();
   pane?.dispose();
   app?.free();
@@ -412,6 +457,7 @@ function dispose() {
 async function start() {
   try {
     createPane();
+    applyKinetic();
     if (!("gpu" in navigator))
       throw new Error("WebGPU is unavailable. Use a WebGPU browser on localhost or HTTPS.");
     await init();
@@ -440,6 +486,7 @@ async function start() {
       if (disposed) return;
       try {
         created.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2));
+        kineticInput.update(now);
         const rendered = created.frame(now);
         frames++;
         if (now - lastMeter > 500) {
@@ -451,6 +498,7 @@ async function start() {
           [values.yaw, values.pitch, values.distance] = camera;
           values.orthoBound = camera[6];
           for (const binding of cameraBindings) binding.refresh();
+          for (const binding of trackedWindowBindings) binding.refresh();
           refreshingCamera = false;
           const steps = created.steps();
           feedback.steps = steps;
