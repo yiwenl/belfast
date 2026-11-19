@@ -10,6 +10,8 @@ pnpm --dir experiments/beyond dev
 
 Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; TypeScript/CSS use Vite hot reload. `pnpm --dir experiments/beyond build` produces `dist/`. WebGPU requires a supported browser on localhost or HTTPS.
 
+Beyond links to the local `kinetic` package. For a fresh checkout, place `kinetic` next to `belfast`, run `npm ci` in `kinetic` to build the package, then run `pnpm install` in `belfast`. The production build bundles the tracker as a separate chunk.
+
 ## Mountain and window lighting
 
 The original seeded 512 × 512 height field, mountain layouts, noise and hydraulic erosion are unchanged. A single terrain mesh spans 12 world units. The initial ridge direction is −145° so the range crosses the window plane with its lower end toward the default camera (+Z).
@@ -67,7 +69,7 @@ Each effect starts enabled and has its own toggle. Dust shares the window's ligh
 ## Controls
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
-- **Kinetic window:** **Enabled** (default on), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), connection status and tracked hand count. Tracking controls Window X and Width; disabling it holds the current window and restores manual control.
+- **Kinetic window** offers a **Mode** selector (**Off** by default, **WebSocket**, or **Local camera**), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), status and tracked hand count. Switching to Off holds the current window and restores manual control of its X position and width.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
 - **Post-processing → Ambient occlusion:** **Enabled**, **Intensity** (0–2, default 0.6), **Radius** (0.02–2, default 0.35), **Bias** (0–0.1, default 0.015), **Power** (0.5–4, default 1.5).
 - **Post-processing → Depth of field:** **Enabled**, **Focus distance** (0.1–80, default 28), **Aperture** (0–0.1, default 0.025), **Max blur (px)** (0–32, default 12). Larger aperture increases blur away from the focus plane.
@@ -85,11 +87,13 @@ Each effect starts enabled and has its own toggle. Dust shares the window's ligh
 
 The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.
 
-## Kinetic Station window control
+## Kinetic window control
 
-The browser receives Kinetic Station's `skeleton` messages through the same-origin `/kinetic-ws` proxy. The default upstream is `ws://192.168.1.135:8787`; override it with `KINETIC_WS_URL` when starting the dev or preview server. HTTPS preview clients use WSS to the proxy. A separately hosted static build needs the same proxy route. No local camera or tracking model is started in Beyond.
+**WebSocket** receives Kinetic Station's `skeleton` messages through the same-origin `/kinetic-ws` proxy. The default upstream is `ws://192.168.1.135:8787`. Set `KINETIC_WS_URL` when starting the dev or preview server to override it. HTTPS preview clients use WSS to the proxy. A separately hosted static build needs the same proxy route for this mode.
 
-Image-space landmarks are normalized by the source video dimensions. Station already applies mirroring, so X is not flipped again. The body center is the average of both shoulders and both hips, falling back to the shoulder midpoint when the hips are unavailable in upper-body framing; each palm is estimated from its wrist, index and pinky landmarks. All required points must be inside the video and have visibility of at least 0.5 when a score is supplied. This uses body-pose landmarks rather than a dedicated hand model.
+**Local camera** imports Kinetic's `SkeletonManager` on demand. The browser requests camera access and downloads the MediaPipe runtime and full pose model on first use. Tracking runs on the device. A mirrored view of the camera feed appears in the lower-left corner while local tracking is active. Switching modes, hiding the tab or leaving the page releases the active input.
+
+Both inputs use the same mapping. Kinetic applies mirroring, then Beyond normalizes image landmarks by the source video dimensions. The body center is the average of both shoulders and both hips, falling back to the shoulder midpoint when the hips are unavailable in upper-body framing. Each palm is estimated from the body model's wrist, index and pinky landmarks. All required points must be inside the video and have visibility of at least 0.5 when a score is supplied.
 
 With normalized body center `c` and palm positions `l` and `r`, the target window is:
 
@@ -100,6 +104,6 @@ Width = |r − l| × X span × Width scale
 
 The body center remains the window center even when the hands are asymmetric. X is limited to −6…6 and width to 0.25…12. Window Y, Z and height remain adjustable, and the aperture, area light, shadows and fog all follow the resulting rectangle.
 
-The center and both palm positions are animated independently at render-frame rate with exponential smoothing, including initial acquisition and reacquisition. Smoothing is a time constant in seconds: higher values respond more slowly; zero applies samples directly. Mapping changes are smoothed too. Missing/low-confidence landmarks, invalid frames or a stream gap over 500 ms hold the last displayed window. The connection retries after disconnecting, suspends while the page is hidden, and closes when tracking is disabled or the page is disposed. Height-data exports include the mapping settings and effective window position/width.
+The center and both palm positions are animated independently at render-frame rate with exponential smoothing, including initial acquisition and reacquisition. Smoothing is a time constant in seconds. Higher values respond more slowly and zero applies samples directly. Mapping changes are smoothed too. Missing or low-confidence landmarks, invalid frames and gaps over 500 ms hold the last displayed window. WebSocket mode retries a dropped connection. Height-data exports include the input mode, mapping settings and effective window position and width.
 
 Per request, no tests are added or run for this stage. Validation is limited to build/startup errors; visual assessment belongs to the user.

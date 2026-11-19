@@ -20,6 +20,9 @@ importers:
 
   experiments/beyond:
     dependencies:
+      kinetic:
+        specifier: link:../../../kinetic
+        version: link:../../../kinetic
       tweakpane:
         specifier: ^4.0.5
         version: 4.0.5

@@ -17,6 +17,14 @@ canvas {
   height: 100%;
   touch-action: none;
 }
+.kinetic-preview {
+  position: fixed;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  max-width: min(220px, 30vw);
+  max-height: 25vh;
+  pointer-events: none;
+}
 #controls {
   position: fixed;
   top: 16px;

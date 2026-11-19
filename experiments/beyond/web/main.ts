@@ -2,7 +2,7 @@ import init, { ExperimentApp } from "../pkg/experiment";
 import { Pane } from "tweakpane";
 import type { BindingApi, FolderApi } from "@tweakpane/core";
 import { bindOrbitInput } from "./input";
-import { bindKineticWindow } from "./kinetic-window";
+import { bindKineticWindow, type KineticMode } from "./kinetic-window";
 import { generateTerrain } from "./terrain";
 import { DEFAULT_HASH, newHash } from "./hash";
 import { download, savePng } from "./export";
@@ -86,7 +86,13 @@ let refreshingCamera = false;
 const cameraBindings: BindingApi[] = [];
 const trackedWindowBindings: BindingApi[] = [];
 const listeners = new AbortController();
-const kinetic = { enabled: true, xSpan: 12, offsetX: 0, widthScale: 1, smoothing: 0.18 };
+const kinetic = {
+  mode: "off" as KineticMode,
+  xSpan: 12,
+  offsetX: 0,
+  widthScale: 1,
+  smoothing: 0.18,
+};
 const dust = { enabled: true, count: 2048, intensity: 0.24, radius: 0.018, speed: 0.035 };
 const post = {
   ao: true,
@@ -183,8 +189,8 @@ function applyPost() {
   );
 }
 function applyKinetic() {
-  for (const binding of trackedWindowBindings) binding.disabled = kinetic.enabled;
-  kineticInput.setEnabled(kinetic.enabled, values.windowX, values.windowWidth);
+  for (const binding of trackedWindowBindings) binding.disabled = kinetic.mode !== "off";
+  kineticInput.setMode(kinetic.mode, values.windowX, values.windowWidth);
 }
 function applyDust() {
   app?.setDust(dust.enabled ? dust.count : 0, dust.intensity, dust.radius, dust.speed);
@@ -276,7 +282,6 @@ function createPane() {
       .addBinding(values, key, { label, min, max, step })
       .on("change", applyWindow);
     if (key === "windowX" || key === "windowWidth") {
-      binding.disabled = kinetic.enabled;
       trackedWindowBindings.push(binding);
     }
   }
@@ -289,7 +294,12 @@ function createPane() {
     .on("change", applyView);
 
   const tracking = pane.addFolder({ title: "Kinetic window" });
-  tracking.addBinding(kinetic, "enabled", { label: "Enabled" }).on("change", applyKinetic);
+  tracking
+    .addBinding(kinetic, "mode", {
+      label: "Mode",
+      options: { Off: "off", WebSocket: "websocket", "Local camera": "local" },
+    })
+    .on("change", applyKinetic);
   for (const [key, label, min, max, step] of [
     ["xSpan", "X span", 1, 24, 0.1],
     ["offsetX", "X offset", -6, 6, 0.05],

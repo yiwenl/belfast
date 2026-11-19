@@ -1,4 +1,5 @@
 type WindowPoints = { center: number; left: number; right: number };
+export type KineticMode = "off" | "websocket" | "local";
 type SkeletonFrame = {
   timestamp: number;
   space: string;
@@ -22,13 +23,13 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function readFrame(data: unknown): SkeletonFrame | null {
-  if (typeof data !== "string") return null;
-  let message: unknown;
-  try {
-    message = JSON.parse(data);
-  } catch {
-    return null;
+function readFrame(message: unknown): SkeletonFrame | null {
+  if (typeof message === "string") {
+    try {
+      message = JSON.parse(message);
+    } catch {
+      return null;
+    }
   }
   if (
     !isObject(message) ||
@@ -78,7 +79,7 @@ function readFrame(data: unknown): SkeletonFrame | null {
         return null;
       x += point.x;
     }
-    // Station already mirrors image X; normalize without flipping it again.
+    // Kinetic applies mirroring before exposing image landmarks.
     return x / (names.length * width);
   }
   const shoulders = centerX(["left_shoulder", "right_shoulder"]);
@@ -99,12 +100,13 @@ export function bindKineticWindow(
   mapping: KineticWindowMapping,
   onWindow: (x: number, width: number) => void,
 ) {
-  const status = { connection: "Disabled", hands: 0 };
+  const status = { connection: "Off", hands: 0 };
   const listeners = new AbortController();
   const url = new URL("/kinetic-ws", location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  let enabled = false;
+  let mode: KineticMode = "off";
   let socket: WebSocket | undefined;
+  let cameraSession: AbortController | undefined;
   let retry: number | undefined;
   let connectingSince = 0;
   let lastFrameAt = 0;
@@ -126,13 +128,34 @@ export function bindKineticWindow(
     const previous = socket;
     socket = undefined;
     previous?.close();
+    cameraSession?.abort();
+    cameraSession = undefined;
     clearTracking();
     lastTimestamp = undefined;
     space = undefined;
   }
 
-  function connect() {
-    if (!enabled || listeners.signal.aborted || document.hidden || socket) return;
+  function receive(message: unknown) {
+    const frame = readFrame(message);
+    if (!frame) {
+      clearTracking();
+      status.connection = "Invalid tracking frame";
+      return;
+    }
+    if (frame.timestamp === lastTimestamp) return;
+    if (frame.space !== space || (lastTimestamp !== undefined && frame.timestamp < lastTimestamp)) {
+      clearTracking();
+    }
+    lastTimestamp = frame.timestamp;
+    lastFrameAt = performance.now();
+    space = frame.space;
+    target = frame.points;
+    status.hands = frame.hands;
+    status.connection = target ? "Tracking" : frame.body ? "Waiting for palms" : "Waiting for body";
+  }
+
+  function connectSocket() {
+    if (mode !== "websocket" || listeners.signal.aborted || document.hidden || socket) return;
     status.connection = "Connecting…";
     connectingSince = performance.now();
     let current: WebSocket;
@@ -140,7 +163,7 @@ export function bindKineticWindow(
       current = new WebSocket(url);
     } catch {
       status.connection = "Connection blocked";
-      retry = window.setTimeout(connect, 2000);
+      retry = window.setTimeout(connectSocket, 2000);
       return;
     }
     socket = current;
@@ -148,30 +171,7 @@ export function bindKineticWindow(
       if (socket === current) status.connection = "Waiting for tracking";
     });
     current.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (socket !== current) return;
-      const frame = readFrame(event.data);
-      if (!frame) {
-        clearTracking();
-        status.connection = "Invalid tracking frame";
-        return;
-      }
-      if (frame.timestamp === lastTimestamp) return;
-      if (
-        frame.space !== space ||
-        (lastTimestamp !== undefined && frame.timestamp < lastTimestamp)
-      ) {
-        clearTracking();
-      }
-      lastTimestamp = frame.timestamp;
-      lastFrameAt = performance.now();
-      space = frame.space;
-      target = frame.points;
-      status.hands = frame.hands;
-      status.connection = target
-        ? "Tracking"
-        : frame.body
-          ? "Waiting for palms"
-          : "Waiting for body";
+      if (socket === current) receive(event.data);
     });
     current.addEventListener("error", () => {
       if (socket === current) current.close();
@@ -180,47 +180,98 @@ export function bindKineticWindow(
       if (socket !== current) return;
       disconnect();
       status.connection = "Disconnected · retrying";
-      retry = window.setTimeout(connect, 2000);
+      retry = window.setTimeout(connectSocket, 2000);
     });
   }
 
-  const watchdog = window.setInterval(() => {
-    if (!socket) return;
-    const now = performance.now();
-    if (socket.readyState === WebSocket.CONNECTING && now - connectingSince > 8000) socket.close();
-    if (lastFrameAt && now - lastFrameAt > 500) {
-      clearTracking();
-      status.connection = "Waiting for tracking";
-    }
-  }, 250);
-  document.addEventListener(
-    "visibilitychange",
-    () => {
+  async function startCamera() {
+    const session = new AbortController();
+    cameraSession = session;
+    const { signal } = session;
+    status.connection = "Starting local camera…";
+    function cameraError(error: unknown) {
+      if (signal.aborted) return;
       disconnect();
-      if (enabled) {
-        status.connection = document.hidden ? "Hidden · suspended" : "Connecting…";
-        connect();
+      status.connection = `Camera error · ${error instanceof Error ? error.message : String(error)}`;
+    }
+    try {
+      const { SkeletonManager } = await import("kinetic");
+      if (signal.aborted) return;
+      const mirror = true;
+      const manager = new SkeletonManager({ modelType: "full", mirror });
+      signal.addEventListener(
+        "abort",
+        () => {
+          manager.video?.remove();
+          manager.dispose();
+        },
+        { once: true },
+      );
+      manager.addEventListener(
+        SkeletonManager.EVENTS.SKELETON_DETECTED,
+        ({ detail }) => {
+          const video = manager.video;
+          if (video)
+            receive({
+              type: "skeleton",
+              timestamp: performance.now(),
+              video: { width: video.videoWidth, height: video.videoHeight },
+              mirror,
+              poses: detail.poses,
+            });
+        },
+        { signal },
+      );
+      manager.addEventListener(
+        SkeletonManager.EVENTS.ERROR,
+        ({ detail }) => cameraError(detail.error),
+        { signal },
+      );
+      await manager.init();
+      if (signal.aborted) return;
+      const video = manager.video;
+      if (video) {
+        video.classList.add("kinetic-preview");
+        video.setAttribute("aria-label", "Local camera preview");
+        if (mirror) video.style.transform = "scaleX(-1)";
+        document.body.prepend(video);
       }
-    },
-    { signal: listeners.signal },
-  );
+      if (!lastFrameAt) status.connection = "Waiting for tracking";
+    } catch (error) {
+      cameraError(error);
+    }
+  }
+
+  function changeSource() {
+    disconnect();
+    if (mode === "off") status.connection = "Off";
+    else if (document.hidden) status.connection = "Hidden · suspended";
+    else if (mode === "websocket") connectSocket();
+    else void startCamera();
+  }
+  document.addEventListener("visibilitychange", changeSource, { signal: listeners.signal });
 
   return {
     status,
-    setEnabled(value: boolean, x: number, width: number) {
-      if (enabled === value) return;
-      enabled = value;
-      disconnect();
+    setMode(value: KineticMode, x: number, width: number) {
+      if (mode === value) return;
+      mode = value;
       // Animate acquisition from the current window instead of snapping to the first frame.
       filtered = { center: x, left: x - width * 0.5, right: x + width * 0.5 };
       lastUpdateAt = performance.now();
-      status.connection = enabled ? "Connecting…" : "Disabled";
-      connect();
+      changeSource();
     },
     update(now: number) {
+      if (mode === "off") return;
       const dt = Math.max(0, Math.min(now - lastUpdateAt, 100)) / 1000;
       lastUpdateAt = now;
-      if (!enabled || !target || now - lastFrameAt > 500) return;
+      if (socket?.readyState === WebSocket.CONNECTING && now - connectingSince > 8000)
+        socket.close();
+      if (lastFrameAt && now - lastFrameAt > 500) {
+        clearTracking();
+        status.connection = "Waiting for tracking";
+      }
+      if (!target) return;
       const center = (target.center - 0.5) * mapping.xSpan + mapping.offsetX;
       const next = {
         center,
@@ -237,9 +288,8 @@ export function bindKineticWindow(
       );
     },
     dispose() {
-      enabled = false;
+      mode = "off";
       listeners.abort();
-      clearInterval(watchdog);
       disconnect();
     },
   };
