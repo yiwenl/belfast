@@ -87,6 +87,7 @@ const cameraBindings: BindingApi[] = [];
 const trackedWindowBindings: BindingApi[] = [];
 const listeners = new AbortController();
 const kinetic = { enabled: true, xSpan: 12, offsetX: 0, widthScale: 1, smoothing: 0.18 };
+const dust = { enabled: true, count: 2048, intensity: 0.24, radius: 0.018, speed: 0.035 };
 const post = {
   ao: true,
   aoIntensity: 0.6,
@@ -185,6 +186,9 @@ function applyKinetic() {
   for (const binding of trackedWindowBindings) binding.disabled = kinetic.enabled;
   kineticInput.setEnabled(kinetic.enabled, values.windowX, values.windowWidth);
 }
+function applyDust() {
+  app?.setDust(dust.enabled ? dust.count : 0, dust.intensity, dust.radius, dust.speed);
+}
 function applyErosion() {
   app?.setErosion(
     new Float32Array([
@@ -230,7 +234,7 @@ async function saveHeights() {
     const settings = {
       ...values,
       kinetic: { ...kinetic },
-      post: { ...post },
+      post: { ...post, dust: { ...dust } },
       steps: app.steps(),
       camera: Array.from(app.cameraState()),
     };
@@ -333,6 +337,16 @@ function createPane() {
     ["maxBlur", "Max blur (px)", 0, 32, 1],
   ] as const)
     dof.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
+
+  const motes = effects.addFolder({ title: "Dust bokeh", expanded: false });
+  motes.addBinding(dust, "enabled", { label: "Enabled" }).on("change", applyDust);
+  for (const [key, label, min, max, step] of [
+    ["count", "Count", 0, 8192, 64],
+    ["intensity", "Intensity", 0, 1, 0.01],
+    ["radius", "Grain radius", 0.005, 0.05, 0.001],
+    ["speed", "Drift speed", 0, 0.1, 0.001],
+  ] as const)
+    motes.addBinding(dust, key, { label, min, max, step }).on("change", applyDust);
 
   const bloom = effects.addFolder({ title: "Bloom", expanded: false });
   bloom.addBinding(post, "bloom", { label: "Enabled" }).on("change", applyPost);
@@ -538,6 +552,7 @@ async function start() {
     applyProjection();
     applyWindow();
     applyPost();
+    applyDust();
     message("Loading environment…");
     const response = await fetch(`${import.meta.env.BASE_URL}ludwikowice_farmland_2k.hdr`, {
       signal: listeners.signal,

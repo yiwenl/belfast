@@ -39,6 +39,9 @@ struct ViewUniform {
     base: [f32; 4],
     inverse_matrix: [f32; 16],
     fog: [f32; 4],
+    dust: [f32; 4],
+    lens: [f32; 4],
+    camera_depth: [f32; 4],
 }
 
 pub struct Scene {
@@ -79,7 +82,8 @@ pub struct Scene {
     fog: Fog,
     pub post: PostProcess,
     fog_phase: f32,
-    last_fog_initial: Option<bool>,
+    dust_phase: f32,
+    last_peak_initial: Option<bool>,
     width: u32,
     height: u32,
     pub steps: u32,
@@ -110,6 +114,10 @@ pub struct Scene {
     pub fog_speed: f32,
     pub fog_frequency: f32,
     pub fog_spread_degrees: f32,
+    pub dust_count: u32,
+    pub dust_intensity: f32,
+    pub dust_radius: f32,
+    pub dust_speed: f32,
 }
 
 fn buffer_entry(
@@ -780,7 +788,8 @@ impl Scene {
             fog,
             post,
             fog_phase: 0.0,
-            last_fog_initial: None,
+            dust_phase: 0.0,
+            last_peak_initial: None,
             width: 2,
             height: 1,
             steps: 0,
@@ -811,6 +820,10 @@ impl Scene {
             fog_speed: 0.019,
             fog_frequency: 2.05,
             fog_spread_degrees: 15.0,
+            dust_count: 2048,
+            dust_intensity: 0.24,
+            dust_radius: 0.018,
+            dust_speed: 0.035,
         };
         scene.set_erosion(
             device,
@@ -889,6 +902,7 @@ impl Scene {
     pub fn update(&mut self, device: &Device, delta_seconds: f32, _now_ms: f64) {
         self.control.update(delta_seconds, &mut self.camera);
         self.fog_phase += delta_seconds * self.fog_speed;
+        self.dust_phase += delta_seconds * self.dust_speed;
         let yaw = self.light_yaw.to_radians();
         let pitch = self.light_pitch.to_radians();
         let light = [
@@ -928,7 +942,8 @@ impl Scene {
             )
         };
         // Extend below the whole visible frustum so the base has no visible lower edge.
-        let inverse = Mat4::from_cols_array(&matrix).inverse();
+        let view_projection = Mat4::from_cols_array(&matrix);
+        let inverse = view_projection.inverse();
         let camera_view = Mat4::from_cols_array(&self.camera.view_matrix());
         self.post.update(
             device,
@@ -991,12 +1006,19 @@ impl Scene {
                     self.fog_intensity, self.fog_frequency, self.fog_phase,
                     self.fog_spread_degrees.to_radians().tan(),
                 ],
+                dust: [
+                    self.dust_intensity, self.dust_radius, self.dust_phase,
+                    view_projection.row(1).truncate().length() * self.height as f32 * 0.5,
+                ],
+                lens: self.post.settings.lens(),
+                camera_depth: (-camera_view.row(2)).to_array(),
             }],
             0,
         );
     }
     pub fn render(&mut self, device: &Device, target: &wgpu::TextureView) {
         let fog_active = self.fog_enabled && self.fog_intensity > 0.0 && self.area_intensity > 0.0;
+        let dust_active = self.dust_count > 0 && self.dust_intensity > 0.0 && self.area_intensity > 0.0;
         let mut encoder = device
             .gpu()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1036,11 +1058,11 @@ impl Scene {
                 None,
             );
             self.last_height_detail = Some(self.height_detail);
-            self.last_fog_initial = None;
+            self.last_peak_initial = None;
         }
-        if fog_active && self.last_fog_initial != Some(self.show_initial) {
+        if (fog_active || dust_active) && self.last_peak_initial != Some(self.show_initial) {
             self.fog.update_peak(&mut encoder);
-            self.last_fog_initial = Some(self.show_initial);
+            self.last_peak_initial = Some(self.show_initial);
         }
         let fast_area_shadows = self.fast_area_shadows
             && self.area_shadows
@@ -1126,7 +1148,7 @@ impl Scene {
                         } else {
                             wgpu::LoadOp::Clear(1.0)
                         },
-                        store: if fog_active || self.post.needs_depth() {
+                        store: if fog_active || dust_active || self.post.needs_depth() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -1150,7 +1172,11 @@ impl Scene {
         if fog_active {
             self.fog.render(&mut encoder, fog_target, &self.view_group);
         }
-        self.post.finish(&mut encoder, target);
+        self.post.finish(&mut encoder, target, |encoder, focused| {
+            if dust_active {
+                self.fog.render_dust(encoder, focused, &self.view_group, self.dust_count);
+            }
+        });
         if self.show_heightmap {
             // Keep the diagnostic overlay clear of fog and lens effects.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

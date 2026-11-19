@@ -313,6 +313,26 @@ impl ExperimentApp {
         Ok(())
     }
 
+    #[wasm_bindgen(js_name = setDust)]
+    pub fn set_dust(
+        &mut self,
+        count: u32,
+        intensity: f32,
+        radius: f32,
+        speed: f32,
+    ) -> Result<(), JsValue> {
+        if count > 8192 || !(0.0..=1.0).contains(&intensity)
+            || !(0.005..=0.05).contains(&radius) || !(0.0..=0.1).contains(&speed)
+        {
+            return Err(js_error("Invalid dust settings"));
+        }
+        self.scene.dust_count = count;
+        self.scene.dust_intensity = intensity;
+        self.scene.dust_radius = radius;
+        self.scene.dust_speed = speed;
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = setWindow)]
     pub fn set_window(
         &mut self,

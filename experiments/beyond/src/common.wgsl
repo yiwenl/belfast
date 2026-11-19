@@ -17,6 +17,9 @@ struct View {
     base: vec4<f32>, // bottom Y in world units, below the camera frustum
     inverse_matrix: mat4x4<f32>,
     fog: vec4<f32>, // density, noise frequency, accumulated drift, tan(vertical spread half-angle)
+    dust: vec4<f32>, // intensity, world-space radius, accumulated drift, projection scale in pixels
+    lens: vec4<f32>, // focus distance, active aperture, maximum blur in pixels
+    camera_depth: vec4<f32>, // dot with homogeneous world position for axial focus distance
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> heights: array<vec4<f32>>;

@@ -2,6 +2,7 @@ use belfast::{BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device};
 
 pub struct Fog {
     pipeline: wgpu::RenderPipeline,
+    dust_pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     noise: wgpu::TextureView,
@@ -134,7 +135,7 @@ impl Fog {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 3,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Storage { read_only: true },
                             has_dynamic_offset: false,
@@ -151,9 +152,11 @@ impl Fog {
                 label: Some("BeyondFogShader"),
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
-                        "{}\n{}",
+                        "{}\n{}\n{}\n{}",
                         include_str!("common.wgsl"),
+                        include_str!("lens.wgsl"),
                         include_str!("fog.wgsl"),
+                        include_str!("dust.wgsl"),
                     )
                     .into(),
                 ),
@@ -166,20 +169,20 @@ impl Fog {
                     bind_group_layouts: &[Some(view_layout), Some(&layout)],
                     immediate_size: 0,
                 });
-        let pipeline = device
+        let make_pipeline = |label, vertex, fragment| device
             .gpu()
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("BeyondVolumetricFog"),
+                label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
-                    entry_point: Some("fog_vertex"),
+                    entry_point: Some(vertex),
                     buffers: &[],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fog_fragment"),
+                    entry_point: Some(fragment),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: crate::post::COLOR_FORMAT,
                         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -194,7 +197,8 @@ impl Fog {
                 cache: None,
             });
         Self {
-            pipeline,
+            pipeline: make_pipeline("BeyondVolumetricFog", "fog_vertex", "fog_fragment"),
+            dust_pipeline: make_pipeline("BeyondDustBokeh", "dust_vertex", "dust_fragment"),
             layout,
             group,
             noise,
@@ -254,9 +258,33 @@ impl Fog {
         target: &wgpu::TextureView,
         view_group: &wgpu::BindGroup,
     ) {
+        let mut pass = self.composite_pass(encoder, target, view_group, "BeyondFogComposite");
+        pass.set_pipeline(&self.pipeline);
+        pass.draw(0..3, 0..1);
+    }
+
+    pub fn render_dust(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        view_group: &wgpu::BindGroup,
+        count: u32,
+    ) {
+        let mut pass = self.composite_pass(encoder, target, view_group, "BeyondDustComposite");
+        pass.set_pipeline(&self.dust_pipeline);
+        pass.draw(0..6, 0..count);
+    }
+
+    fn composite_pass<'a>(
+        &self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        view_group: &wgpu::BindGroup,
+        label: &'static str,
+    ) -> wgpu::RenderPass<'a> {
         // Depth is sampled only after the terrain pass has released its attachment.
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("BeyondFogComposite"),
+            label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -271,9 +299,8 @@ impl Fog {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, view_group, &[]);
         pass.set_bind_group(1, &self.group, &[]);
-        pass.draw(0..3, 0..1);
+        pass
     }
 }

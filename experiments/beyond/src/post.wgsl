@@ -109,9 +109,7 @@ fn ao_composite(in: Pixel) -> @location(0) vec4<f32> {
 
 fn circle_of_confusion(z: f32) -> f32 {
     // shortcut: fog shares the surface/background depth; separate volume depth is needed for independent focus.
-    // Orthographic views use a linear focus ramp; perspective uses the thin-lens ratio.
-    let ratio = (z - post.dof.x) / select(post.dof.x, z, post.screen.w > 0.5);
-    return clamp(post.dof.y * post.screen.y * ratio, -post.dof.z, post.dof.z);
+    return lens_coc(z, post.dof.xyz, post.screen.y, post.screen.w > 0.5);
 }
 
 fn dof_depth(pixel: vec2<i32>) -> f32 {

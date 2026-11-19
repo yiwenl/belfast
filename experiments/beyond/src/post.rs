@@ -41,6 +41,12 @@ impl Default for PostSettings {
     }
 }
 
+impl PostSettings {
+    pub fn lens(&self) -> [f32; 4] {
+        [self.focus, if self.dof_enabled { self.aperture } else { 0.0 }, self.max_blur, 0.0]
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct PostUniform {
@@ -331,8 +337,9 @@ impl PostProcess {
                 label: Some("BeyondPostShader"),
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
-                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}",
+                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}",
                         device.format().is_srgb(),
+                        include_str!("lens.wgsl"),
                         include_str!("post.wgsl"),
                     )
                     .into(),
@@ -423,7 +430,7 @@ impl PostProcess {
             &[PostUniform {
                 inverse_projection: inverse_projection.to_cols_array(),
                 ao: [s.ao_intensity, s.ao_radius, s.ao_bias, s.ao_power],
-                dof: [s.focus, s.aperture, s.max_blur, 0.0],
+                dof: s.lens(),
                 bloom: [
                     if self.bloom_active() {
                         s.bloom_intensity
@@ -536,7 +543,12 @@ impl PostProcess {
         &t.colors[usize::from(self.ao_active())].view
     }
 
-    pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+    pub fn finish(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        after_focus: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView),
+    ) {
         let t = &self.targets;
         let mut color = usize::from(self.ao_active());
         if self.dof_active() {
@@ -579,6 +591,7 @@ impl PostProcess {
             color = 1 - color;
         }
         let source = &t.colors[color];
+        after_focus(encoder, &source.view);
         let mut bloom = source;
         if self.bloom_active() {
             for (index, level) in t.bloom.iter().enumerate() {
