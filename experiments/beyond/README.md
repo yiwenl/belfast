@@ -12,6 +12,16 @@ Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; 
 
 Beyond links to the local `kinetic` package. For a fresh checkout, place `kinetic` next to `belfast`, run `npm ci` in `kinetic` to build the package, then run `pnpm install` in `belfast`. The production build bundles the tracker as a separate chunk.
 
+### Preview on the same Wi-Fi
+
+```sh
+pnpm --dir experiments/beyond preview:lan
+```
+
+Open the printed HTTPS Network URL on port 5189 in a WebGPU-capable browser on the same Wi-Fi. On a Mac, the computer's Bonjour name also works on networks that support it. This serves the release build and forwards Kinetic Station through the same origin. Selecting **Local camera** uses the camera on the device viewing the page.
+
+The receiving device may need to trust the development certificate for WebGPU and camera access. To use a certificate for a specific Wi-Fi IP or hostname, place the certificate (`cert.pem`) and its private key (`key.pem`) in `experiments/beyond/node_modules/.cache/beyond-lan/` before starting the preview. Otherwise Vite generates a self-signed certificate for the computer's hostname. To listen on a single interface, set `LAN_HOST` to its Wi-Fi IPv4 address when running the command.
+
 ## Mountain and window lighting
 
 The original seeded 512 × 512 height field, mountain layouts, noise and hydraulic erosion are unchanged. A single terrain mesh spans 12 world units. The initial ridge direction is −145° so the range crosses the window plane with its lower end toward the default camera (+Z).
