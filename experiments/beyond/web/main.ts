@@ -9,6 +9,8 @@ import { download, savePng } from "./export";
 import "./style.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
+const quickMode = document.querySelector<HTMLSelectElement>("#quick-mode")!;
+const fullControls = document.querySelector<HTMLElement>("#controls")!;
 const url = new URL(location.href);
 const requestedSteps = Number(url.searchParams.get("steps") ?? 2400);
 const values = {
@@ -127,10 +129,17 @@ const kineticInput = bindKineticWindow(
 function message(text: string) {
   feedback.status = text;
 }
+function showFullControls(show: boolean) {
+  fullControls.hidden = !show;
+  quickMode.hidden = show;
+}
 function fail(error: unknown) {
   feedback.error = error instanceof Error ? error.message : String(error);
   message("Unable to render");
-  if (statusFolder) statusFolder.expanded = true;
+  if (statusFolder) {
+    statusFolder.expanded = true;
+    showFullControls(true);
+  }
   pane?.refresh();
   console.error(error);
 }
@@ -289,7 +298,7 @@ async function saveHeights() {
 function createPane() {
   pane = new Pane({
     title: "Beyond",
-    container: document.querySelector<HTMLElement>("#controls")!,
+    container: fullControls,
   });
   const aperture = pane.addFolder({ title: "Window" });
   for (const [key, label, min, max, step] of [
@@ -313,14 +322,24 @@ function createPane() {
     .on("change", applyView);
 
   const tracking = pane.addFolder({ title: "Kinetic window" });
+  const modes = {
+    Off: "off",
+    WebSocket: "websocket",
+    "Local camera - Digit": "local-digit",
+    "Local camera - Kinect": "local-kinect",
+  } satisfies Record<string, KineticMode>;
+  quickMode.replaceChildren(
+    ...Object.entries(modes)
+      .filter(([, mode]) => mode !== "websocket")
+      .map(([label, mode]) => new Option(label, mode)),
+  );
+  // An active WebSocket mode appears as a read-only selection in the compact view.
+  const activeSocket = new Option("WebSocket", modes.WebSocket);
+  activeSocket.disabled = true;
+  activeSocket.hidden = true;
   const trackingMode = tracking.addBinding(kinetic, "mode", {
     label: "Mode",
-    options: {
-      Off: "off",
-      WebSocket: "websocket",
-      "Local camera - Digit": "local-digit",
-      "Local camera - Kinect": "local-kinect",
-    },
+    options: modes,
   });
   const fingertipScale = tracking.addBinding(kinetic, "fingertipScale", {
     label: "Fingertip scale",
@@ -330,9 +349,20 @@ function createPane() {
     hidden: kinetic.mode !== "local-digit",
   });
   trackingMode.on("change", () => {
+    if (kinetic.mode === "websocket") quickMode.add(activeSocket);
+    else activeSocket.remove();
+    quickMode.value = kinetic.mode;
     fingertipScale.hidden = kinetic.mode !== "local-digit";
     applyKinetic();
   });
+  quickMode.addEventListener(
+    "change",
+    () => {
+      kinetic.mode = quickMode.value as KineticMode;
+      trackingMode.refresh();
+    },
+    { signal: listeners.signal },
+  );
   for (const [key, label, min, max, step] of [
     ["xSpan", "X span", 1, 24, 0.1],
     ["offsetX", "X offset", -6, 6, 0.05],
@@ -664,6 +694,16 @@ window.addEventListener(
       event.preventDefault();
       capturePng();
     }
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing)
+      return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches("input[type=text], textarea"))
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) showFullControls(fullControls.hidden);
   },
   { signal: listeners.signal },
 );

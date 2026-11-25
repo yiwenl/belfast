@@ -28,10 +28,22 @@ canvas {
   transform: scale(2) translateX(100%) scaleX(-1);
   pointer-events: none;
 }
-#controls {
+#controls,
+#quick-mode {
   position: fixed;
   top: 16px;
   right: 16px;
+}
+#quick-mode {
+  padding: 5px 8px;
+  border: 1px solid #45454d;
+  border-radius: 4px;
+  background-color: #28282e;
+  color: #eee;
+  font: inherit;
+  font-size: 12px;
+}
+#controls {
   width: 270px;
   max-height: calc(100vh - 32px);
   overflow-y: auto;

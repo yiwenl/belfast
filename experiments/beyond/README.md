@@ -78,6 +78,8 @@ Ambient occlusion, depth of field and bloom start enabled. Dust bokeh starts dis
 
 ## Controls
 
+Beyond opens with a single tracking selector offering **Off**, **Local camera - Digit** and **Local camera - Kinect**. Press `/` to open the full controls and press it again to return. Both views share the current tracking mode and scene settings. You can select **WebSocket** in the full controls.
+
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
 - **Kinetic window** offers a **Mode** selector (**Off** by default, **WebSocket**, **Local camera - Digit**, or **Local camera - Kinect**), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), status and tracked hand count. **Off** gives manual control of the rectangle.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
