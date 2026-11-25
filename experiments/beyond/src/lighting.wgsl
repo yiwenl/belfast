@@ -86,6 +86,55 @@ fn window_light_brdf(normal: vec3<f32>, view_dir: vec3<f32>, light_dir: vec3<f32
     return diffuse + specular;
 }
 
+struct AngularRange {
+    start: f32,
+    span: f32,
+    slopes: vec2<f32>,
+};
+struct WindowAngles {
+    x: AngularRange,
+    y: AngularRange,
+};
+struct WindowColumn {
+    slope_x: f32,
+    y: AngularRange,
+};
+
+fn angular_range(offsets: vec2<f32>, gap: f32) -> AngularRange {
+    let angles = atan2(offsets, vec2(gap));
+    return AngularRange(angles.x, angles.y - angles.x, offsets / gap);
+}
+
+fn angular_slope(range: AngularRange, fraction: f32) -> f32 {
+    // Near grazing incidence, rounding the angle can place tan(angle) beyond an edge.
+    return clamp(tan(range.start + fraction * range.span), range.slopes.x, range.slopes.y);
+}
+
+fn window_angles(relative: vec2<f32>, gap: f32) -> WindowAngles {
+    let center = view.window_size.zw - relative;
+    let half_size = view.window_size.xy * 0.5;
+    return WindowAngles(
+        angular_range(center.x + vec2(-half_size.x, half_size.x), gap),
+        angular_range(center.y + vec2(-half_size.y, half_size.y), gap),
+    );
+}
+
+fn window_column(angles: WindowAngles, column: u32, relative: vec2<f32>, gap: f32) -> WindowColumn {
+    let slope_x = angular_slope(angles.x, (f32(column) + 0.5) * 0.25);
+    if (view.window_center.w == 0.0) { return WindowColumn(slope_x, angles.y); }
+    let x = relative.x + slope_x * gap;
+    var y_bounds = view.window_size.w + view.window_size.y * vec2(-0.5, 0.5);
+    // Intersect this vertical line with the four inward half-planes of the opening.
+    for (var i = 0u; i < 4u; i++) {
+        let edge = view.window_edges[i];
+        if (edge.w == 0.0) { continue; }
+        let y = edge.y - (x - edge.x) * edge.z / edge.w;
+        if (edge.w > 0.0) { y_bounds.x = max(y_bounds.x, y); }
+        else { y_bounds.y = min(y_bounds.y, y); }
+    }
+    return WindowColumn(slope_x, angular_range(y_bounds - relative.y, gap));
+}
+
 fn window_light(normal: vec3<f32>, position: vec3<f32>,
     pixel: vec3<f32>, depth_tolerance: f32) -> vec3<f32> {
     if (view.area_light.x <= 0.0 || position.z < view.window_center.z) { return vec3(0.0); }
@@ -99,34 +148,36 @@ fn window_light(normal: vec3<f32>, position: vec3<f32>,
     // Sample projected angles so the near-field contribution cannot fall between fixed area samples.
     let gap = max(position.z - view.window_center.z, view.grid.y * 0.01);
     let receiver = vec3(position.xy, view.window_center.z + gap);
-    let lower = view.window_center.xy - view.window_size.xy * 0.5 - position.xy;
-    let upper = view.window_center.xy + view.window_size.xy * 0.5 - position.xy;
-    let angle_min = atan2(lower, vec2(gap));
-    let angle_step = (atan2(upper, vec2(gap)) - angle_min) * 0.25;
+    let relative = position.xy - view.window_center.xy;
+    let angles = window_angles(relative, gap);
     var reflected = vec3(0.0);
     // shortcut: 4x4 angular samples and 32 shadow steps can band or miss thin ridges; refine if visible.
-    for (var sample = 0u; sample < 16u; sample++) {
-        let cell = vec2<f32>(f32(sample % 4u), f32(sample / 4u)) + 0.5;
-        let slope = tan(angle_min + cell * angle_step);
-        let slope_squared = slope * slope;
-        let inverse_length = inverseSqrt(1.0 + slope_squared.x + slope_squared.y);
-        let light_dir = vec3(slope, -1.0) * inverse_length;
-        let emitter = vec3(position.xy + slope * gap, view.window_center.z);
-        let surface_cosine = max(dot(normal, light_dir), 0.0);
-        if (surface_cosine <= 0.0) { continue; }
-        var visibility = 1.0;
-        if (fast_shadows) {
-            // Each of the 4x2 shadow rays covers two rows of the original 4x4 light samples.
-            visibility = shadow_samples[sample % 4u + (sample / 8u) * 4u];
-        } else {
-            visibility = window_light_visibility(receiver, normal, emitter);
+    for (var x = 0u; x < 4u; x++) {
+        let column = window_column(angles, x, relative, gap);
+        if (column.y.span <= 0.0) { continue; }
+        let angular_cell = angles.x.span * column.y.span / 16.0;
+        for (var y = 0u; y < 4u; y++) {
+            let slope = vec2(column.slope_x, angular_slope(column.y, (f32(y) + 0.5) * 0.25));
+            let slope_squared = slope * slope;
+            let inverse_length = inverseSqrt(1.0 + slope_squared.x + slope_squared.y);
+            let light_dir = vec3(slope, -1.0) * inverse_length;
+            let surface_cosine = max(dot(normal, light_dir), 0.0);
+            if (surface_cosine <= 0.0) { continue; }
+            var visibility = 1.0;
+            if (fast_shadows) {
+                // Each of the 4x2 shadow rays covers two rows of the original 4x4 light samples.
+                visibility = shadow_samples[x + (y / 2u) * 4u];
+            } else {
+                let emitter = vec3(position.xy + slope * gap, view.window_center.z);
+                visibility = window_light_visibility(receiver, normal, emitter);
+            }
+            if (visibility == 0.0) { continue; }
+            // Jacobian from the two projected angles to solid angle, including emitter foreshortening.
+            let solid_angle = angular_cell * (1.0 + slope_squared.x) * (1.0 + slope_squared.y)
+                * inverse_length * inverse_length * inverse_length;
+            let weight = surface_cosine * solid_angle * visibility;
+            reflected += window_light_brdf(normal, view_dir, light_dir, albedo) * weight;
         }
-        if (visibility == 0.0) { continue; }
-        // Jacobian from the two projected angles to solid angle, including emitter foreshortening.
-        let solid_angle = angle_step.x * angle_step.y * (1.0 + slope_squared.x) * (1.0 + slope_squared.y)
-            * inverse_length * inverse_length * inverse_length;
-        let weight = surface_cosine * solid_angle * visibility;
-        reflected += window_light_brdf(normal, view_dir, light_dir, albedo) * weight;
     }
     return reflected * view.area_light.x;
 }

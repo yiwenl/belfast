@@ -10,8 +10,9 @@ struct View {
     env_z: vec4<f32>,
     sun_color: vec4<f32>,
     surface: vec4<f32>, // roughness, metallic, environment strength, shadows
-    window_center: vec4<f32>,
-    window_size: vec4<f32>, // width and height in world units
+    window_center: vec4<f32>, // XYZ and polygon area (zero for a regular rectangle)
+    window_size: vec4<f32>, // bounding box size and its offset from center
+    window_edges: array<vec4<f32>, 4>, // relative corner XY, inward unit normal XY
     area_light: vec4<f32>, // emitted radiance, terrain shadows, fast area shadows, padding
     height_detail: vec4<f32>, // displacement in world units (zero disables), UV repeat scale
     base: vec4<f32>, // bottom Y in world units, below the camera frustum
@@ -61,6 +62,14 @@ fn terrain_shadow(position: vec3<f32>) -> f32 {
     }
     return 1.0;
 }
+fn window_margin(world_xy: vec2<f32>) -> f32 {
+    let relative = world_xy - view.window_center.xy;
+    if (view.window_center.w == 0.0) {
+        let margin = view.window_size.xy * 0.5 - abs(relative);
+        return min(margin.x, margin.y);
+    }
+    return aperture_margin(relative, view.window_edges);
+}
 fn through_window(position: vec3<f32>) -> bool {
     if (position.z >= view.window_center.z) { return false; }
     let toward_camera = view.eye.xyz - position * view.eye.w;
@@ -70,5 +79,5 @@ fn through_window(position: vec3<f32>) -> bool {
     let clip = view.matrix * vec4(hit, 1.0);
     // Reject intersections behind the camera or outside its near/far planes.
     if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w) { return false; }
-    return all(abs(hit.xy - view.window_center.xy) <= view.window_size.xy * 0.5);
+    return window_margin(hit.xy) >= 0.0;
 }

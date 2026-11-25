@@ -83,6 +83,7 @@ let pendingHeights = false;
 let frames = 0;
 let lastMeter = performance.now();
 let refreshingCamera = false;
+let fingertipCorners: Float32Array | null = null;
 const cameraBindings: BindingApi[] = [];
 const trackedWindowBindings: BindingApi[] = [];
 const listeners = new AbortController();
@@ -91,9 +92,10 @@ const kinetic = {
   xSpan: 12,
   offsetX: 0,
   widthScale: 1,
+  fingertipScale: 1.5,
   smoothing: 0.18,
 };
-const dust = { enabled: true, count: 2048, intensity: 0.24, radius: 0.018, speed: 0.035 };
+const dust = { enabled: false, count: 2048, intensity: 0.24, radius: 0.018, speed: 0.035 };
 const post = {
   ao: true,
   aoIntensity: 0.6,
@@ -109,11 +111,18 @@ const post = {
   bloomRadius: 0.7,
   bloomThreshold: 0.65,
 };
-const kineticInput = bindKineticWindow(kinetic, (x, width) => {
-  values.windowX = x;
-  values.windowWidth = width;
-  applyWindow();
-});
+const kineticInput = bindKineticWindow(
+  kinetic,
+  (x, width) => {
+    values.windowX = x;
+    values.windowWidth = width;
+    applyWindow();
+  },
+  (xy) => {
+    fingertipCorners = xy;
+    applyWindow();
+  },
+);
 
 function message(text: string) {
   feedback.status = text;
@@ -161,6 +170,10 @@ function applyView() {
   app?.setPaused(values.paused);
 }
 function applyWindow() {
+  if (fingertipCorners) {
+    app?.setWindowCorners(fingertipCorners, values.windowZ);
+    return;
+  }
   app?.setWindow(
     values.windowX,
     values.windowY,
@@ -189,8 +202,14 @@ function applyPost() {
   );
 }
 function applyKinetic() {
-  for (const binding of trackedWindowBindings) binding.disabled = kinetic.mode !== "off";
-  kineticInput.setMode(kinetic.mode, values.windowX, values.windowWidth);
+  for (const binding of trackedWindowBindings) {
+    binding.hidden = kinetic.mode === "local";
+    binding.disabled =
+      kinetic.mode === "websocket" && (binding.key === "windowX" || binding.key === "windowWidth");
+  }
+  if (kinetic.mode !== "local") fingertipCorners = null;
+  kineticInput.setMode(kinetic.mode, values);
+  applyWindow();
 }
 function applyDust() {
   app?.setDust(dust.enabled ? dust.count : 0, dust.intensity, dust.radius, dust.speed);
@@ -239,6 +258,7 @@ async function saveHeights() {
   try {
     const settings = {
       ...values,
+      windowCorners: fingertipCorners ? Array.from(fingertipCorners) : undefined,
       kinetic: { ...kinetic },
       post: { ...post, dust: { ...dust } },
       steps: app.steps(),
@@ -281,9 +301,7 @@ function createPane() {
     const binding = aperture
       .addBinding(values, key, { label, min, max, step })
       .on("change", applyWindow);
-    if (key === "windowX" || key === "windowWidth") {
-      trackedWindowBindings.push(binding);
-    }
+    if (key !== "windowZ") trackedWindowBindings.push(binding);
   }
   aperture
     .addBinding(values, "areaIntensity", { label: "Light intensity", min: 0, max: 20, step: 0.1 })
@@ -294,12 +312,21 @@ function createPane() {
     .on("change", applyView);
 
   const tracking = pane.addFolder({ title: "Kinetic window" });
-  tracking
-    .addBinding(kinetic, "mode", {
-      label: "Mode",
-      options: { Off: "off", WebSocket: "websocket", "Local camera": "local" },
-    })
-    .on("change", applyKinetic);
+  const trackingMode = tracking.addBinding(kinetic, "mode", {
+    label: "Mode",
+    options: { Off: "off", WebSocket: "websocket", "Local camera": "local" },
+  });
+  const fingertipScale = tracking.addBinding(kinetic, "fingertipScale", {
+    label: "Fingertip scale",
+    min: 0.5,
+    max: 3,
+    step: 0.05,
+    hidden: kinetic.mode !== "local",
+  });
+  trackingMode.on("change", () => {
+    fingertipScale.hidden = kinetic.mode !== "local";
+    applyKinetic();
+  });
   for (const [key, label, min, max, step] of [
     ["xSpan", "X span", 1, 24, 0.1],
     ["offsetX", "X offset", -6, 6, 0.05],

@@ -20,6 +20,9 @@ importers:
 
   experiments/beyond:
     dependencies:
+      digit:
+        specifier: link:../../../digit
+        version: link:../../../digit
       kinetic:
         specifier: link:../../../kinetic
         version: link:../../../kinetic

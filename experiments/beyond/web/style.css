@@ -23,6 +23,9 @@ canvas {
   left: max(16px, env(safe-area-inset-left));
   max-width: min(220px, 30vw);
   max-height: 25vh;
+  /* Double the mirrored preview around its bottom-left corner, including low-resolution feeds. */
+  transform-origin: bottom left;
+  transform: scale(2) translateX(100%) scaleX(-1);
   pointer-events: none;
 }
 #controls {

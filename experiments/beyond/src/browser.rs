@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use belfast::{Device, EnvironmentMap, OrbitalPointerButton};
 use wasm_bindgen::prelude::*;
 
-use crate::scene::Scene;
+use crate::{scene::Scene, window::Window};
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
@@ -349,9 +349,15 @@ impl ExperimentApp {
         {
             return Err(js_error("Invalid window position or size"));
         }
-        self.scene.window_center = [x, y, z, 0.0];
-        self.scene.window_size = [width, height, 0.0, 0.0];
+        self.scene.window = Window::rectangle(x, y, z, width, height);
         Ok(())
+    }
+
+    #[wasm_bindgen(js_name = setWindowCorners)]
+    pub fn set_window_corners(&mut self, xy: &[f32], z: f32) {
+        if let Some(window) = Window::from_corners(xy, z) {
+            self.scene.window = window;
+        }
     }
 
     #[wasm_bindgen(js_name = setEnvironment)]

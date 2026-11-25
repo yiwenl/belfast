@@ -5,6 +5,8 @@ struct Mote {
     @location(2) @interpolate(flat) softness: f32,
 };
 
+const TILE_FADE_START: f32 = 0.43;
+
 fn dust_random(index: u32) -> f32 {
     var h = (index ^ (index >> 16u)) * 0x7feb352du;
     h = (h ^ (h >> 15u)) * 0x846ca68bu;
@@ -25,11 +27,19 @@ fn dust_random(index: u32) -> f32 {
         + 0.18 * sin(seed.yzx * 6.2831853 + phase * vec3(1.7, 1.2, 1.5));
     // Select a nearby copy of each world-space mote. Moving the window changes its light, not its path.
     let period = vec3(20.0, 12.0, 12.0);
-    let center = view.window_center.xyz + axis * (0.5 * BEAM_LENGTH);
+    let mid = 0.5 * BEAM_LENGTH;
+    var center = view.window_center.xyz + axis * mid + vec3(view.window_size.zw * beam_scale(mid), 0.0);
+    if (view.window_center.w > 0.0) {
+        // For a wide gesture, select mote copies across the beam using the same world-space period.
+        let bounds = beam_bounds(axis);
+        let first = bounds.lower.xy + period.xy * TILE_FADE_START;
+        let last = bounds.upper.xy - period.xy * TILE_FADE_START;
+        let placement = vec2(dust_random(~id), dust_random(~(id + 1u)));
+        center = vec3(select(center.xy, mix(first, last, placement), last > first), center.z);
+    }
     let tile = fract(seed + (drift - center) / period + 0.5) - 0.5;
     let p = center + tile * period;
-    let half_window = view.window_size.xy * 0.5;
-    let envelope = beam_envelope(p, axis, half_window, beam_spread(half_window));
+    let envelope = beam_envelope(p, axis);
     if (envelope <= 0.0) { return out; }
 
     let grid_position = p.xz / view.grid.y + (view.grid.x - 1.0) * 0.5;
@@ -46,9 +56,9 @@ fn dust_random(index: u32) -> f32 {
     let blur = abs(lens_coc(depth, view.lens.xyz, view.screen.y, view.eye.w > 0.5));
     let core = min(16.0, view.dust.y * (0.45 + 1.8 * grain * grain) * view.dust.w / clip.w);
     let radius = max(1.0, sqrt(core * core + blur * blur));
-    let wrap_fade = 1.0 - smoothstep(0.43, 0.5, max(abs(tile.x), max(abs(tile.y), abs(tile.z))));
+    let wrap_fade = 1.0 - smoothstep(TILE_FADE_START, 0.5, max(abs(tile.x), max(abs(tile.y), abs(tile.z))));
     let glint = 0.7 + 0.3 * sin(seed.z * 6.2831853 + phase * (1.0 + grain));
-    out.light = view.dust.x * envelope * beam_illumination(p, half_window) * clearance * wrap_fade
+    out.light = view.dust.x * envelope * beam_illumination(p) * clearance * wrap_fade
         * glint * (core * core) / (radius * radius);
     out.softness = smoothstep(0.5, 3.0, blur);
     let corners = array(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0),

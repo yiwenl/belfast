@@ -2,6 +2,7 @@ use crate::{
     fog::Fog,
     input::SkeletonInput,
     post::{PostProcess, COLOR_FORMAT},
+    window::Window,
 };
 use belfast::{
     rotation_from_to, BelfastResult, BindGroup, Buffer, BufferUsage, Compute, ComputeOptions,
@@ -32,8 +33,7 @@ struct ViewUniform {
     env_z: [f32; 4],
     sun_color: [f32; 4],
     surface: [f32; 4],
-    window_center: [f32; 4],
-    window_size: [f32; 4],
+    window: Window,
     area_light: [f32; 4],
     height_detail: [f32; 4],
     base: [f32; 4],
@@ -103,8 +103,7 @@ pub struct Scene {
     pub metallic: f32,
     pub mesh_color: [f32; 4],
     pub shadows: bool,
-    pub window_center: [f32; 4],
-    pub window_size: [f32; 4],
+    pub(crate) window: Window,
     pub area_intensity: f32,
     pub area_shadows: bool,
     pub fast_area_shadows: bool,
@@ -496,7 +495,7 @@ impl Scene {
             device,
             &format!(
                 "{}\n{}",
-                include_str!("common.wgsl"),
+                crate::VIEW_SHADER,
                 include_str!("height_detail.wgsl")
             ),
             ComputeOptions::new("MountainHeightDetail"),
@@ -610,7 +609,7 @@ impl Scene {
                     format!(
                         "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}\n{}\n{}",
                         device.format().is_srgb(),
-                        include_str!("common.wgsl"),
+                        crate::VIEW_SHADER,
                         include_str!("lighting.wgsl"),
                         include_str!("area_shadow.wgsl"),
                         include_str!("terrain.wgsl")
@@ -809,8 +808,7 @@ impl Scene {
             metallic: 0.0,
             mesh_color: [0.6, 0.6, 0.6, 1.0],
             shadows: false,
-            window_center: [0.0, 1.5, 0.0, 0.0],
-            window_size: [5.0, 3.5, 0.0, 0.0],
+            window: Window::rectangle(0.0, 1.5, 0.0, 5.0, 3.5),
             area_intensity: 8.3,
             area_shadows: true,
             fast_area_shadows: true,
@@ -820,7 +818,7 @@ impl Scene {
             fog_speed: 0.019,
             fog_frequency: 2.05,
             fog_spread_degrees: 15.0,
-            dust_count: 2048,
+            dust_count: 0,
             dust_intensity: 0.24,
             dust_radius: 0.018,
             dust_speed: 0.035,
@@ -950,8 +948,7 @@ impl Scene {
             camera_view * inverse,
             camera_view,
             !self.orthographic,
-            self.window_center,
-            self.window_size,
+            &self.window,
         );
         let mut base_bottom = -0.6_f32;
         for z in [0.0, 1.0] {
@@ -991,8 +988,7 @@ impl Scene {
                     self.env_gain,
                     if self.shadows { 1.0 } else { 0.0 },
                 ],
-                window_center: self.window_center,
-                window_size: self.window_size,
+                window: self.window,
                 area_light: [
                     self.area_intensity,
                     if self.area_shadows { 1.0 } else { 0.0 },

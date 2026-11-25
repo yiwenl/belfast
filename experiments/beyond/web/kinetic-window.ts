@@ -1,5 +1,13 @@
+import { FingertipWindow, startHandCamera } from "./fingertips";
+
 type WindowPoints = { center: number; left: number; right: number };
 export type KineticMode = "off" | "websocket" | "local";
+type WindowRectangle = {
+  windowX: number;
+  windowY: number;
+  windowWidth: number;
+  windowHeight: number;
+};
 type SkeletonFrame = {
   timestamp: number;
   space: string;
@@ -12,6 +20,7 @@ export interface KineticWindowMapping {
   xSpan: number;
   offsetX: number;
   widthScale: number;
+  fingertipScale: number;
   smoothing: number;
 }
 
@@ -99,6 +108,7 @@ function readFrame(message: unknown): SkeletonFrame | null {
 export function bindKineticWindow(
   mapping: KineticWindowMapping,
   onWindow: (x: number, width: number) => void,
+  onCorners: (xy: Float32Array | null) => void,
 ) {
   const status = { connection: "Off", hands: 0 };
   const listeners = new AbortController();
@@ -114,10 +124,15 @@ export function bindKineticWindow(
   let space: string | undefined;
   let target: WindowPoints | null = null;
   let filtered: WindowPoints = { center: 0, left: 0, right: 0 };
+  let fingertips = new FingertipWindow();
+  const corners = new Float32Array(8);
+  const restCorners = new Float32Array(8);
+  let originY = 0;
   let lastUpdateAt = performance.now();
 
   function clearTracking() {
     target = null;
+    fingertips.clearTarget();
     status.hands = 0;
     lastFrameAt = 0;
   }
@@ -195,48 +210,20 @@ export function bindKineticWindow(
       status.connection = `Camera error · ${error instanceof Error ? error.message : String(error)}`;
     }
     try {
-      const { SkeletonManager } = await import("kinetic");
-      if (signal.aborted) return;
-      const mirror = true;
-      const manager = new SkeletonManager({ modelType: "full", mirror });
-      signal.addEventListener(
-        "abort",
-        () => {
-          manager.video?.remove();
-          manager.dispose();
+      await startHandCamera(
+        signal,
+        (frame, video) => {
+          lastFrameAt = performance.now();
+          status.hands = frame.landmarks.length;
+          status.connection = fingertips.read(frame, video)
+            ? "Tracking fingertips"
+            : status.hands === 2
+              ? "Spread four fingertips"
+              : "Show both hands";
         },
-        { once: true },
+        cameraError,
       );
-      manager.addEventListener(
-        SkeletonManager.EVENTS.SKELETON_DETECTED,
-        ({ detail }) => {
-          const video = manager.video;
-          if (video)
-            receive({
-              type: "skeleton",
-              timestamp: performance.now(),
-              video: { width: video.videoWidth, height: video.videoHeight },
-              mirror,
-              poses: detail.poses,
-            });
-        },
-        { signal },
-      );
-      manager.addEventListener(
-        SkeletonManager.EVENTS.ERROR,
-        ({ detail }) => cameraError(detail.error),
-        { signal },
-      );
-      await manager.init();
-      if (signal.aborted) return;
-      const video = manager.video;
-      if (video) {
-        video.classList.add("kinetic-preview");
-        video.setAttribute("aria-label", "Local camera preview");
-        if (mirror) video.style.transform = "scaleX(-1)";
-        document.body.prepend(video);
-      }
-      if (!lastFrameAt) status.connection = "Waiting for tracking";
+      if (!signal.aborted && !lastFrameAt) status.connection = "Show both hands";
     } catch (error) {
       cameraError(error);
     }
@@ -244,6 +231,7 @@ export function bindKineticWindow(
 
   function changeSource() {
     disconnect();
+    lastUpdateAt = performance.now();
     if (mode === "off") status.connection = "Off";
     else if (document.hidden) status.connection = "Hidden · suspended";
     else if (mode === "websocket") connectSocket();
@@ -253,23 +241,42 @@ export function bindKineticWindow(
 
   return {
     status,
-    setMode(value: KineticMode, x: number, width: number) {
+    setMode(value: KineticMode, rectangle: WindowRectangle) {
       if (mode === value) return;
       mode = value;
       // Animate acquisition from the current window instead of snapping to the first frame.
-      filtered = { center: x, left: x - width * 0.5, right: x + width * 0.5 };
-      lastUpdateAt = performance.now();
+      const { windowX: x, windowY: y, windowWidth: width, windowHeight: height } = rectangle;
+      const left = x - width * 0.5;
+      const right = x + width * 0.5;
+      const bottom = y - height * 0.5;
+      const top = y + height * 0.5;
+      filtered = { center: x, left, right };
+      corners.set([left, bottom, right, bottom, right, top, left, top]);
+      restCorners.set(corners);
+      fingertips = new FingertipWindow();
+      originY = y;
       changeSource();
     },
     update(now: number) {
       if (mode === "off") return;
-      const dt = Math.max(0, Math.min(now - lastUpdateAt, 100)) / 1000;
+      const dt = Math.max(0, now - lastUpdateAt) / 1000;
       lastUpdateAt = now;
       if (socket?.readyState === WebSocket.CONNECTING && now - connectingSince > 8000)
         socket.close();
       if (lastFrameAt && now - lastFrameAt > 500) {
         clearTracking();
         status.connection = "Waiting for tracking";
+      }
+      const alpha =
+        mapping.smoothing > 0 ? 1 - Math.exp(-Math.min(dt, 0.1) / mapping.smoothing) : 1;
+      if (mode === "local") {
+        if (status.hands < 2) {
+          const next = fingertips.returnToRectangle(corners, restCorners, dt);
+          if (next !== undefined) onCorners(next);
+        } else if (fingertips.update(corners, mapping, originY, alpha)) {
+          onCorners(corners);
+        }
+        return;
       }
       if (!target) return;
       const center = (target.center - 0.5) * mapping.xSpan + mapping.offsetX;
@@ -278,7 +285,6 @@ export function bindKineticWindow(
         left: center + (target.left - target.center) * mapping.xSpan * mapping.widthScale,
         right: center + (target.right - target.center) * mapping.xSpan * mapping.widthScale,
       };
-      const alpha = mapping.smoothing > 0 ? 1 - Math.exp(-dt / mapping.smoothing) : 1;
       for (const key of ["center", "left", "right"] as const) {
         filtered[key] += (next[key] - filtered[key]) * alpha;
       }

@@ -15,6 +15,7 @@
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "digit": "link:../../../digit",
     "kinetic": "link:../../../kinetic",
     "tweakpane": "^4.0.5"
   },

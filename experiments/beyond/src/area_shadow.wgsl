@@ -4,17 +4,18 @@
 fn area_shadow_mask(normal: vec3<f32>, position: vec3<f32>) -> u32 {
     let gap = max(position.z - view.window_center.z, view.grid.y * 0.01);
     let receiver = vec3(position.xy, view.window_center.z + gap);
-    let lower = view.window_center.xy - view.window_size.xy * 0.5 - position.xy;
-    let upper = view.window_center.xy + view.window_size.xy * 0.5 - position.xy;
-    let angle_min = atan2(lower, vec2(gap));
-    let angle_step = (atan2(upper, vec2(gap)) - angle_min) * vec2(0.25, 0.5);
+    let relative = position.xy - view.window_center.xy;
+    let angles = window_angles(relative, gap);
     var mask = 0u;
-    for (var sample = 0u; sample < 8u; sample++) {
-        let cell = vec2<f32>(f32(sample % 4u), f32(sample / 4u)) + 0.5;
-        let slope = tan(angle_min + cell * angle_step);
-        let emitter = vec3(position.xy + slope * gap, view.window_center.z);
-        if (window_light_visibility(receiver, normal, emitter) > 0.5) {
-            mask |= 1u << sample;
+    for (var x = 0u; x < 4u; x++) {
+        let column = window_column(angles, x, relative, gap);
+        if (column.y.span <= 0.0) { continue; }
+        for (var y = 0u; y < 2u; y++) {
+            let slope = vec2(column.slope_x, angular_slope(column.y, (f32(y) + 0.5) * 0.5));
+            let emitter = vec3(position.xy + slope * gap, view.window_center.z);
+            if (window_light_visibility(receiver, normal, emitter) > 0.5) {
+                mask |= 1u << (x + 4u * y);
+            }
         }
     }
     return mask;

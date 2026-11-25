@@ -25,7 +25,7 @@ impl Fog {
             device,
             &format!(
                 "{}\n{}",
-                include_str!("common.wgsl"),
+                crate::VIEW_SHADER,
                 include_str!("peak.wgsl")
             ),
             ComputeOptions::new("BeyondFogPeak"),
@@ -153,7 +153,7 @@ impl Fog {
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
                         "{}\n{}\n{}\n{}",
-                        include_str!("common.wgsl"),
+                        crate::VIEW_SHADER,
                         include_str!("lens.wgsl"),
                         include_str!("fog.wgsl"),
                         include_str!("dust.wgsl"),

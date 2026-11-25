@@ -58,8 +58,7 @@ fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
         let normal = normal_at(in.grid_position);
         var lit = window_light(normal, in.world_position, in.position.xyz, depth_tolerance);
         let gap = in.world_position.z - view.window_center.z;
-        let margin = view.window_size.xy * 0.5 - abs(in.world_position.xy - view.window_center.xy);
-        let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, min(margin.x, margin.y));
+        let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, window_margin(in.world_position.xy));
         let camera_side = view.eye.z - view.window_center.z * view.eye.w;
         if (camera_side > 0.00001 && blend_depth > 0.0 && gap < blend_depth && view.area_light.x > 0.0) {
             // Match the rear at the crossing; taper the transition to zero at the aperture edges.
@@ -77,8 +76,8 @@ fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
 fn window_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
     let toward_camera = view.eye.xyz - view.window_center.xyz * view.eye.w;
     if (toward_camera.z <= 0.00001) { return vec4(2.0, 2.0, 2.0, 1.0); }
-    let corners = array<vec2<f32>, 6>(vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(-0.5, 0.5), vec2(-0.5, 0.5), vec2(0.5, -0.5), vec2(0.5, 0.5));
-    let position = view.window_center.xyz + vec3(corners[id] * view.window_size.xy, 0.0);
+    let indices = array(0u, 1u, 3u, 3u, 1u, 2u);
+    let position = view.window_center.xyz + vec3(view.window_edges[indices[id]].xy, 0.0);
     return view.matrix * vec4(position, 1.0);
 }
 @fragment

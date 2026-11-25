@@ -6,9 +6,10 @@ struct Post {
     dof: vec4<f32>,
     bloom: vec4<f32>,
     screen: vec4<f32>,
-    window_center: vec4<f32>, // view-space center, half width
-    window_normal: vec4<f32>, // view-space +Z, half height
+    window_center: vec4<f32>, // view-space center
+    window_normal: vec4<f32>, // view-space +Z
     window_right: vec4<f32>, // view-space +X
+    window_edges: array<vec4<f32>, 4>,
 };
 @group(0) @binding(0) var<uniform> post: Post;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -130,9 +131,8 @@ fn dof_depth(pixel: vec2<i32>) -> f32 {
     if (window_depth < 0.1 || window_depth > 100.0) { return surface_depth; }
     let relative = hit - post.window_center.xyz;
     let up = cross(normal, post.window_right.xyz);
-    let inside = abs(dot(relative, post.window_right.xyz)) <= post.window_center.w
-        && abs(dot(relative, up)) <= post.window_normal.w;
-    if (inside) { return surface_depth; }
+    let local = vec2(dot(relative, post.window_right.xyz), dot(relative, up));
+    if (aperture_margin(local, post.window_edges) >= 0.0) { return surface_depth; }
     // The aperture's black surround occludes at the window, not at the hidden rear mountains.
     // Use this proxy only for the lens; AO, fog and lighting retain the real terrain depth.
     return min(surface_depth, window_depth);

@@ -1,3 +1,4 @@
+use crate::window::Window;
 use belfast::{Buffer, BufferUsage, Device};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -58,6 +59,7 @@ struct PostUniform {
     window_center: [f32; 4],
     window_normal: [f32; 4],
     window_right: [f32; 4],
+    window_edges: [[f32; 4]; 4],
 }
 
 struct Surface {
@@ -337,8 +339,9 @@ impl PostProcess {
                 label: Some("BeyondPostShader"),
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
-                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}",
+                        "const OUTPUT_SRGB_ATTACHMENT: bool = {};\n{}\n{}\n{}",
                         device.format().is_srgb(),
+                        include_str!("aperture.wgsl"),
                         include_str!("lens.wgsl"),
                         include_str!("post.wgsl"),
                     )
@@ -414,17 +417,16 @@ impl PostProcess {
         self.size = [width, height];
     }
 
-    pub fn update(
+    pub(crate) fn update(
         &self,
         device: &Device,
         inverse_projection: Mat4,
         camera_view: Mat4,
         perspective: bool,
-        window_center: [f32; 4],
-        window_size: [f32; 4],
+        window: &Window,
     ) {
         let s = &self.settings;
-        let center = camera_view.transform_point3(Vec3::from_slice(&window_center));
+        let center = camera_view.transform_point3(Vec3::from_slice(&window.center));
         self.uniform.write(
             device,
             &[PostUniform {
@@ -447,13 +449,10 @@ impl PostProcess {
                     inverse_projection.inverse().y_axis.y.abs() * self.size[1] as f32 * 0.5,
                     if perspective { 1.0 } else { 0.0 },
                 ],
-                window_center: center.extend(window_size[0] * 0.5).to_array(),
-                window_normal: camera_view
-                    .z_axis
-                    .truncate()
-                    .extend(window_size[1] * 0.5)
-                    .to_array(),
+                window_center: center.extend(1.0).to_array(),
+                window_normal: camera_view.z_axis.to_array(),
                 window_right: camera_view.x_axis.to_array(),
+                window_edges: window.edges,
             }],
             0,
         );
