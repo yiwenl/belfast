@@ -10,7 +10,7 @@ pnpm --dir experiments/beyond dev
 
 Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; TypeScript/CSS use Vite hot reload. `pnpm --dir experiments/beyond build` produces `dist/`. WebGPU requires a supported browser on localhost or HTTPS.
 
-For local camera tracking, place `digit` and `kinetic` next to `belfast`. Run `npm ci` in each tracker checkout to build its package, then run `pnpm install` in `belfast`. The browser loads the tracker when you select **Local camera**.
+For local camera tracking, place `digit` and `kinetic` next to `belfast`. Run `npm ci` in each tracker checkout to build its package, then run `pnpm install` in `belfast`. Selecting a local camera mode loads its tracking model on demand.
 
 ### Preview on the same Wi-Fi
 
@@ -18,7 +18,7 @@ For local camera tracking, place `digit` and `kinetic` next to `belfast`. Run `n
 pnpm --dir experiments/beyond preview:lan
 ```
 
-Open the printed HTTPS Network URL on port 5189 in a WebGPU-capable browser on the same Wi-Fi. On a Mac, the computer's Bonjour name also works on networks that support it. This serves the release build and forwards Kinetic Station through the same origin. Selecting **Local camera** uses the camera on the device viewing the page.
+Open the printed HTTPS Network URL on port 5189 in a WebGPU-capable browser on the same Wi-Fi. On a Mac, the computer's Bonjour name also works on networks that support it. This serves the release build and forwards Kinetic Station through the same origin. Both local tracking modes use the camera on the device viewing the page.
 
 The receiving device may need to trust the development certificate for WebGPU and camera access. To use a certificate for a specific Wi-Fi IP or hostname, place the certificate (`cert.pem`) and its private key (`key.pem`) in `experiments/beyond/node_modules/.cache/beyond-lan/` before starting the preview. Otherwise Vite generates a self-signed certificate for the computer's hostname. To listen on a single interface, set `LAN_HOST` to its Wi-Fi IPv4 address when running the command.
 
@@ -28,7 +28,7 @@ The original seeded 512 × 512 height field, mountain layouts, noise and hydraul
 
 The default lateral range uses height 2.8, ridge width 0.5, scale 1, rounding 0, three branch levels, surface noise 0.095 and noise floor 0.1. The default seed is `ooLT9ffAjkgzX26XDcxW38S9Q8nxjFEUatfVnL7LW7mu3qYeC9w`; a seed in the URL takes precedence.
 
-The window lies on the XY plane and faces +Z. Its default rectangle is centered at (0, 1.5, 0), with width 5 and height 3.5. In **Local camera**, four fingertips define a convex quadrilateral on the same plane. Moving the window or its corners updates the scene without regenerating the terrain.
+The window lies on the XY plane and faces +Z. Its default rectangle is centered at (0, 1.5, 0), with width 5 and height 3.5. In **Local camera - Digit**, four fingertips define a convex quadrilateral on the same plane. Moving the window or its corners updates the scene without regenerating the terrain.
 
 - Foreground terrain (`z >= window Z`) receives the window's white area light and still occludes the window, including outside its screen-space outline. A short transition inside the aperture blends into the rear HDR at the crossing.
 - Rear terrain is HDR-lit only when the camera ray crosses the aperture. Everything outside it stays black.
@@ -79,7 +79,7 @@ Ambient occlusion, depth of field and bloom start enabled. Dust bokeh starts dis
 ## Controls
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
-- **Kinetic window** offers a **Mode** selector (**Off** by default, **WebSocket**, or **Local camera**), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), status and tracked hand count. **Off** gives manual control of the rectangle.
+- **Kinetic window** offers a **Mode** selector (**Off** by default, **WebSocket**, **Local camera - Digit**, or **Local camera - Kinect**), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), status and tracked hand count. **Off** gives manual control of the rectangle.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
 - **Post-processing → Ambient occlusion:** **Enabled**, **Intensity** (0–2, default 0.6), **Radius** (0.02–2, default 0.35), **Bias** (0–0.1, default 0.015), **Power** (0.5–4, default 1.5).
 - **Post-processing → Depth of field:** **Enabled**, **Focus distance** (0.1–80, default 28), **Aperture** (0–0.1, default 0.025), **Max blur (px)** (0–32, default 12). Larger aperture increases blur away from the focus plane.
@@ -101,11 +101,13 @@ The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` se
 
 **WebSocket** receives Kinetic Station's `skeleton` messages through the same-origin `/kinetic-ws` proxy. The default upstream is `ws://192.168.1.135:8787`. Set `KINETIC_WS_URL` when starting the dev or preview server to override it. HTTPS preview clients use WSS to the proxy. A separately hosted static build needs the same proxy route for this mode.
 
-**Local camera** uses Digit's hand tracker. Allow camera access and hold both hands in view, with the tips of your two index fingers and two thumbs framing an opening. Each fingertip moves one corner on the window's XY plane. Raising or tilting one hand tilts that side of the opening. Tracking matches the mirrored preview in the lower-left corner, accounts for the video's aspect ratio and uses the current window Y as its vertical midpoint when you enter Local mode. **Position Z** moves the plane in depth.
+Both local modes show a mirrored camera preview in the lower-left corner. The first use downloads the MediaPipe runtime and the selected model. Tracking runs on the viewing device. Switching modes, hiding the tab or leaving the page releases the camera.
 
-**X span** calibrates how far the fingers move in world units. **Fingertip scale** (0.5–3, default 1.5) scales both axes about the center of the camera image, so a smaller hand gesture can open a larger window. **Width scale** provides an additional horizontal adjustment. Each fingertip has its own smoothed position. With fewer than two hands, the four corners ease back over one second to the rectangle in place when you entered Local. A gap of 500 ms in camera updates also starts the return. A valid two-hand gesture takes over from the visible shape at any point. If both hands are detected but their tips cannot define a convex opening, the window holds its current shape. Height-data exports include the displayed gesture's four world-space XY pairs. The first use downloads the MediaPipe runtime and hand model. Tracking runs on the viewing device. Hiding the tab, leaving the page or switching modes releases the camera. Leaving Local restores the previous rectangle.
+**Local camera - Digit** uses Digit's hand tracker. Allow camera access and hold both hands in view, with the tips of your two index fingers and two thumbs framing an opening. Each fingertip moves one corner on the window's XY plane. Raising or tilting one hand tilts that side of the opening. Tracking accounts for the video's aspect ratio and uses the current window Y as its vertical midpoint when you enter Digit mode. **Position Z** moves the plane in depth.
 
-**WebSocket** maps the body center and palms to a rectangle. Kinetic applies mirroring, then Beyond normalizes image landmarks by the source video dimensions. The body center is the average of both shoulders and both hips, falling back to the shoulder midpoint when the hips are unavailable in upper-body framing. Each palm is estimated from the body model's wrist, index and pinky landmarks. All required points must be inside the video and have visibility of at least 0.5 when a score is supplied. With normalized body center `c` and palm positions `l` and `r`, the mapping is
+**X span** calibrates how far the fingers move in world units. **Fingertip scale** (0.5–3, default 1.5) scales both axes about the center of the camera image, so a smaller hand gesture can open a larger window. **Width scale** provides an additional horizontal adjustment. Each fingertip has its own smoothed position. With fewer than two hands, the four corners ease back over one second to the rectangle in place when you entered Digit mode. A gap of 500 ms in camera updates also starts the return. A valid two-hand gesture takes over from the visible shape at any point. If both hands are detected but their tips cannot define a convex opening, the window holds its current shape. Height-data exports include the displayed gesture's four world-space XY pairs. Leaving Digit restores the previous rectangle.
+
+**Local camera - Kinect** uses Kinetic's full-body pose model. It shares the rectangular window mapping with **WebSocket**. Kinetic applies mirroring, then Beyond normalizes image landmarks by the source video dimensions. The body center is the average of both shoulders and both hips, falling back to the shoulder midpoint when the hips are unavailable in upper-body framing. Each palm is estimated from the body model's wrist, index and pinky landmarks. All required points must be inside the video and have visibility of at least 0.5 when a score is supplied. With normalized body center `c` and palm positions `l` and `r`, the mapping is
 
 ```text
 X     = (c − 0.5) × X span + X offset

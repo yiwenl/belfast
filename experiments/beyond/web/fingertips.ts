@@ -1,7 +1,7 @@
 import type { KineticWindowMapping } from "./kinetic-window";
 
 type Point = { x: number; y: number };
-type HandFrame = {
+export type HandFrame = {
   landmarks: Point[][];
   handedness?: { categoryName: string; score?: number }[][];
 };
@@ -218,62 +218,5 @@ export class FingertipWindow {
       displayed[i * 2 + 1] = this.filtered[id * 2 + 1];
     }
     return true;
-  }
-}
-
-export async function startHandCamera(
-  signal: AbortSignal,
-  onHands: (frame: HandFrame, video: HTMLVideoElement) => void,
-  onError: (error: unknown) => void,
-) {
-  const [{ HandLandmarkManager }, { CameraManager }] = await Promise.all([
-    import("digit"),
-    import("kinetic"),
-  ]);
-  if (signal.aborted) return;
-  if (!navigator.mediaDevices?.getUserMedia)
-    throw new Error("Camera access requires localhost or HTTPS.");
-  const camera = new CameraManager();
-  const { video } = camera;
-  const detector = new HandLandmarkManager({ numHands: 2, mirror: false });
-  let stream: MediaStream | undefined;
-  function release() {
-    for (const track of stream?.getTracks() ?? []) track.stop();
-    camera.dispose();
-    video.remove();
-    detector.dispose();
-  }
-  signal.addEventListener("abort", release, { once: true });
-  try {
-    // Own the stream before awaiting playback, even if permission arrives after a mode switch.
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-    });
-    if (signal.aborted) return;
-    stream
-      .getVideoTracks()[0]
-      ?.addEventListener("ended", () => onError(new Error("Camera disconnected")), { signal });
-    video.muted = true;
-    video.classList.add("kinetic-preview");
-    video.setAttribute("aria-label", "Mirrored local camera preview");
-    video.srcObject = stream;
-    document.body.prepend(video);
-    await video.play();
-    if (signal.aborted) return;
-    detector.addEventListener(
-      HandLandmarkManager.EVENTS.HAND_DETECTED,
-      (event) => onHands((event as CustomEvent<HandFrame>).detail, video),
-      { signal },
-    );
-    detector.addEventListener(
-      HandLandmarkManager.EVENTS.ERROR,
-      (event) => onError((event as CustomEvent<unknown>).detail),
-      { signal },
-    );
-    await detector.init(camera);
-  } finally {
-    // Digit can finish creating its model after dispose() was called.
-    if (signal.aborted) release();
   }
 }

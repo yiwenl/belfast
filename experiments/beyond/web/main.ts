@@ -202,12 +202,13 @@ function applyPost() {
   );
 }
 function applyKinetic() {
+  const digit = kinetic.mode === "local-digit";
+  const bodyTracking = kinetic.mode === "websocket" || kinetic.mode === "local-kinect";
   for (const binding of trackedWindowBindings) {
-    binding.hidden = kinetic.mode === "local";
-    binding.disabled =
-      kinetic.mode === "websocket" && (binding.key === "windowX" || binding.key === "windowWidth");
+    binding.hidden = digit;
+    binding.disabled = bodyTracking && (binding.key === "windowX" || binding.key === "windowWidth");
   }
-  if (kinetic.mode !== "local") fingertipCorners = null;
+  if (!digit) fingertipCorners = null;
   kineticInput.setMode(kinetic.mode, values);
   applyWindow();
 }
@@ -314,17 +315,22 @@ function createPane() {
   const tracking = pane.addFolder({ title: "Kinetic window" });
   const trackingMode = tracking.addBinding(kinetic, "mode", {
     label: "Mode",
-    options: { Off: "off", WebSocket: "websocket", "Local camera": "local" },
+    options: {
+      Off: "off",
+      WebSocket: "websocket",
+      "Local camera - Digit": "local-digit",
+      "Local camera - Kinect": "local-kinect",
+    },
   });
   const fingertipScale = tracking.addBinding(kinetic, "fingertipScale", {
     label: "Fingertip scale",
     min: 0.5,
     max: 3,
     step: 0.05,
-    hidden: kinetic.mode !== "local",
+    hidden: kinetic.mode !== "local-digit",
   });
   trackingMode.on("change", () => {
-    fingertipScale.hidden = kinetic.mode !== "local";
+    fingertipScale.hidden = kinetic.mode !== "local-digit";
     applyKinetic();
   });
   for (const [key, label, min, max, step] of [

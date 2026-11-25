@@ -1,7 +1,8 @@
-import { FingertipWindow, startHandCamera } from "./fingertips";
+import { FingertipWindow } from "./fingertips";
+import { startLocalCamera, type LocalCameraMode } from "./local-camera";
 
 type WindowPoints = { center: number; left: number; right: number };
-export type KineticMode = "off" | "websocket" | "local";
+export type KineticMode = "off" | "websocket" | LocalCameraMode;
 type WindowRectangle = {
   windowX: number;
   windowY: number;
@@ -199,7 +200,7 @@ export function bindKineticWindow(
     });
   }
 
-  async function startCamera() {
+  async function startCamera(source: LocalCameraMode) {
     const session = new AbortController();
     cameraSession = session;
     const { signal } = session;
@@ -210,7 +211,8 @@ export function bindKineticWindow(
       status.connection = `Camera error · ${error instanceof Error ? error.message : String(error)}`;
     }
     try {
-      await startHandCamera(
+      await startLocalCamera(
+        source,
         signal,
         (frame, video) => {
           lastFrameAt = performance.now();
@@ -221,9 +223,18 @@ export function bindKineticWindow(
               ? "Spread four fingertips"
               : "Show both hands";
         },
+        (poses, video) =>
+          receive({
+            type: "skeleton",
+            timestamp: performance.now(),
+            video: { width: video.videoWidth, height: video.videoHeight },
+            mirror: true,
+            poses,
+          }),
         cameraError,
       );
-      if (!signal.aborted && !lastFrameAt) status.connection = "Show both hands";
+      if (!signal.aborted && !lastFrameAt)
+        status.connection = source === "local-digit" ? "Show both hands" : "Waiting for body";
     } catch (error) {
       cameraError(error);
     }
@@ -235,7 +246,7 @@ export function bindKineticWindow(
     if (mode === "off") status.connection = "Off";
     else if (document.hidden) status.connection = "Hidden · suspended";
     else if (mode === "websocket") connectSocket();
-    else void startCamera();
+    else void startCamera(mode);
   }
   document.addEventListener("visibilitychange", changeSource, { signal: listeners.signal });
 
@@ -269,7 +280,7 @@ export function bindKineticWindow(
       }
       const alpha =
         mapping.smoothing > 0 ? 1 - Math.exp(-Math.min(dt, 0.1) / mapping.smoothing) : 1;
-      if (mode === "local") {
+      if (mode === "local-digit") {
         if (status.hands < 2) {
           const next = fingertips.returnToRectangle(corners, restCorners, dt);
           if (next !== undefined) onCorners(next);
