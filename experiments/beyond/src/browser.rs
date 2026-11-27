@@ -41,7 +41,8 @@ impl ExperimentApp {
         let (gpu, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("ExperimentDevice"),
-                required_limits: wgpu::Limits::downlevel_defaults(),
+                required_limits: wgpu::Limits::downlevel_defaults()
+                    .using_resolution(adapter.limits()),
                 ..Default::default()
             })
             .await
@@ -93,17 +94,17 @@ impl ExperimentApp {
         })
     }
 
-    /// CSS dimensions; pointer coordinates and viewport dimensions also use CSS pixels.
-    pub fn resize(&mut self, width: u32, height: u32, dpr: f64) -> Result<(), JsValue> {
+    /// Width and height are CSS pixels. The render scale sets drawing-buffer pixels per CSS pixel.
+    pub fn resize(&mut self, width: u32, height: u32, render_scale: f64) -> Result<(), JsValue> {
         if width == 0 || height == 0 {
             self.drawable = false;
             return Ok(());
         }
-        if !dpr.is_finite() || dpr <= 0.0 {
-            return Err(js_error("Device pixel ratio must be positive and finite"));
+        if !render_scale.is_finite() || render_scale <= 0.0 {
+            return Err(js_error("Canvas render scale must be positive and finite"));
         }
         let limit = self.device.gpu().limits().max_texture_dimension_2d as f64;
-        let scale = dpr.min(limit / f64::from(width.max(height)));
+        let scale = render_scale.min(limit / f64::from(width.max(height)));
         let width = (f64::from(width) * scale).round().max(1.0) as u32;
         let height = (f64::from(height) * scale).round().max(1.0) as u32;
         if !self.drawable || self.config.width != width || self.config.height != height {
@@ -206,9 +207,8 @@ impl ExperimentApp {
             return;
         }
         if self.scene.orthographic {
-            self.scene.ortho_bound = (self.scene.ortho_bound
-                * (delta * 0.002).clamp(-80.0, 80.0).exp())
-            .clamp(2.0, 30.0);
+            let scale = (delta * 0.002).clamp(-80.0, 80.0).exp();
+            self.scene.set_ortho_bound(self.scene.ortho_bound * scale);
         } else {
             self.scene.control.scroll(delta);
         }
@@ -251,7 +251,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 27 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 28 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -276,11 +276,11 @@ impl ExperimentApp {
         self.scene.area_intensity = values[16].clamp(0.0, 20.0);
         self.scene.area_shadows = values[17] > 0.5;
         self.scene.fast_area_shadows = values[18] > 0.5;
+        let detail_enabled = values[19] > 0.5;
         self.scene.height_detail = [
-            if values[19] > 0.5 { values[20].clamp(0.0, 0.02) } else { 0.0 },
-            // shortcut: the mesh limits fine noise at high UV scales; increase mesh resolution for finer detail.
-            values[21].clamp(2.0, 8.0),
-            0.0,
+            if detail_enabled { values[20].clamp(0.0, 0.12) } else { 0.0 },
+            values[21].clamp(1.0, 10.0),
+            if detail_enabled { values[27].clamp(0.0, 1.5) } else { 0.0 },
             0.0,
         ];
         self.scene.fog_enabled = values[22] > 0.5;
@@ -293,7 +293,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setPostProcessing)]
     pub fn set_post_processing(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 13 || values.iter().any(|v| !v.is_finite()) {
+        if values.len() != 16 || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid post-processing settings"));
         }
         let post = &mut self.scene.post.settings;
@@ -310,6 +310,9 @@ impl ExperimentApp {
         post.bloom_intensity = values[10].clamp(0.0, 0.3);
         post.bloom_radius = values[11].clamp(0.0, 1.0);
         post.bloom_threshold = values[12].clamp(0.0, 1.0);
+        post.grain_enabled = values[13] > 0.5;
+        post.grain_intensity = values[14].clamp(0.0, 0.35);
+        post.grain_size = values[15].clamp(1.0, 4.0);
         Ok(())
     }
 
@@ -320,9 +323,13 @@ impl ExperimentApp {
         intensity: f32,
         radius: f32,
         speed: f32,
+        spread: f32,
     ) -> Result<(), JsValue> {
-        if count > 8192 || !(0.0..=1.0).contains(&intensity)
-            || !(0.005..=0.05).contains(&radius) || !(0.0..=0.1).contains(&speed)
+        if count > 262_144
+            || !(0.0..=1.5).contains(&intensity)
+            || !(0.002..=0.04).contains(&radius)
+            || !(0.0..=0.2).contains(&speed)
+            || !(0.2..=6.0).contains(&spread)
         {
             return Err(js_error("Invalid dust settings"));
         }
@@ -330,6 +337,7 @@ impl ExperimentApp {
         self.scene.dust_intensity = intensity;
         self.scene.dust_radius = radius;
         self.scene.dust_speed = speed;
+        self.scene.dust_spread = spread;
         Ok(())
     }
 
@@ -388,7 +396,7 @@ impl ExperimentApp {
         self.scene
             .control
             .snap_pitch(pitch.clamp(0.0, 89.99).to_radians());
-        self.scene.control.snap_radius(radius.clamp(6.0, 40.0));
+        self.scene.control.snap_radius(radius);
     }
 
     #[wasm_bindgen(js_name = setProjection)]
@@ -403,10 +411,10 @@ impl ExperimentApp {
         }
         self.scene
             .camera
-            .set_fovy_radians(fov.clamp(15.0, 90.0).to_radians())
+            .set_fovy_radians(fov.clamp(25.0, 90.0).to_radians())
             .map_err(js_error)?;
         self.scene.orthographic = orthographic;
-        self.scene.ortho_bound = bound.clamp(2.0, 30.0);
+        self.scene.set_ortho_bound(bound);
         Ok(())
     }
 
@@ -427,20 +435,12 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = resetCamera)]
     pub fn reset_camera(&mut self) -> Result<(), JsValue> {
-        self.scene.control = belfast::OrbitalControl::new(belfast::OrbitalControlOptions {
-            center: [0.0, 1.0, 0.0],
-            radius: 28.0,
-            min_radius: 6.0,
-            max_radius: 40.0,
-            rotate_sensitivity: 0.006,
-            ..Default::default()
-        })
-        .map_err(js_error)?;
-        self.scene.control.set_min_pitch(0.0);
-        self.scene.control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
-        self.set_camera(4.3374686, 7.0488396, 28.0);
-        self.set_projection(self.scene.orthographic, 42.0, 7.2)?;
-        Ok(())
+        self.scene.control = Scene::default_orbit().map_err(js_error)?;
+        self.set_projection(
+            self.scene.orthographic,
+            Scene::DEFAULT_FOV_DEGREES,
+            Scene::DEFAULT_ORTHO_BOUND,
+        )
     }
 
     #[wasm_bindgen(js_name = readHeights)]

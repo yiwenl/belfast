@@ -5,6 +5,7 @@ struct Post {
     ao: vec4<f32>,
     dof: vec4<f32>,
     bloom: vec4<f32>,
+    grain: vec4<f32>, // intensity, grain size in render pixels, discrete frame seed, padding
     screen: vec4<f32>,
     window_center: vec4<f32>, // view-space center
     window_normal: vec4<f32>, // view-space +Z
@@ -257,6 +258,18 @@ fn bloom_up(in: Pixel) -> @location(0) vec4<f32> {
     return vec4(mix(high, sum / 16.0, post.bloom.y), 1.0);
 }
 
+fn linear_to_srgb(color: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
+}
+fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
+    return select(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
+}
+fn grain_hash(cell: vec2<u32>, seed: u32) -> f32 {
+    var h = cell.x * 374761393u + cell.y * 668265263u + seed * 1442695041u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
+}
+
 @fragment
 fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     var color = source_at(vec2<i32>(in.position.xy)).rgb;
@@ -265,9 +278,17 @@ fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
         // Redistribute highlights instead of adding exposure to the already bright aperture.
         color += (bloom - bright_part(color)) * post.bloom.x;
     }
-    color = max(color, vec3(0.0));
-    if (!OUTPUT_SRGB_ATTACHMENT) {
-        color = select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
+    var srgb = linear_to_srgb(clamp(color, vec3(0.0), vec3(1.0)));
+    if (post.grain.x > 0.0) {
+        let cell = vec2<u32>(floor(in.position.xy / max(post.grain.y, 1.0)));
+        let seed = u32(post.grain.z);
+        // Sum two independent hashes for a bell-shaped monochrome silver-halide grain response.
+        let n = grain_hash(cell, seed) + grain_hash(cell + vec2(17u, 31u), seed ^ 0x9e3779b9u) - 1.0;
+        let luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+        let highlight_protect = 1.0 - smoothstep(0.75, 0.99, luma);
+        let response = mix(0.28, 1.0, smoothstep(0.0, 0.25, luma)) * highlight_protect;
+        srgb = clamp(srgb + vec3(n * post.grain.x * response), vec3(0.0), vec3(1.0));
     }
+    color = select(srgb, srgb_to_linear(srgb), OUTPUT_SRGB_ATTACHMENT);
     return vec4(color, 1.0);
 }

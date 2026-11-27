@@ -8,11 +8,21 @@ import { DEFAULT_HASH, newHash } from "./hash";
 import { download, savePng } from "./export";
 import "./style.css";
 
+const CANVAS_RENDER_SCALE = 2;
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
+const quickControls = document.querySelector<HTMLElement>("#quick-controls")!;
 const quickMode = document.querySelector<HTMLSelectElement>("#quick-mode")!;
+const fpsReadout = document.querySelector<HTMLElement>("#fps")!;
 const fullControls = document.querySelector<HTMLElement>("#controls")!;
 const url = new URL(location.href);
 const requestedSteps = Number(url.searchParams.get("steps") ?? 2400);
+const cameraDefaults = {
+  yaw: -20.035619735717773,
+  pitch: 4.478470802307129,
+  distance: 28,
+  fov: 42,
+  orthoBound: 5.9066667556762695,
+};
 const values = {
   seed: url.searchParams.get("seed") || DEFAULT_HASH,
   rangeMode: 0,
@@ -48,12 +58,13 @@ const values = {
   shadows: false,
   meshColor: "#999999",
   detailHeight: true,
-  heightIntensity: 0.018,
-  heightUvScale: 2,
+  heightIntensity: 0.039,
+  heightUvScale: 3.3,
+  microDetail: 0.35,
   windowX: 0,
   windowY: 1.5,
   windowZ: 0,
-  windowWidth: 5,
+  windowWidth: 5.25,
   windowHeight: 3.5,
   areaIntensity: 8.3,
   areaShadows: true,
@@ -66,12 +77,8 @@ const values = {
   heightmap: false,
   debugView: 0,
   debugGain: 1.6,
-  yaw: 4.33746862411499,
-  pitch: 7.048839569091797,
-  distance: 28,
+  ...cameraDefaults,
   orthographic: true,
-  fov: 42,
-  orthoBound: 7.2,
 };
 let app: ExperimentApp | undefined;
 let pane: Pane | undefined;
@@ -82,8 +89,6 @@ let frameId = 0;
 let disposed = false;
 let pendingPng = false;
 let pendingHeights = false;
-let frames = 0;
-let lastMeter = performance.now();
 let refreshingCamera = false;
 let fingertipCorners: Float32Array | null = null;
 const cameraBindings: BindingApi[] = [];
@@ -97,7 +102,14 @@ const kinetic = {
   fingertipScale: 1.5,
   smoothing: 0.18,
 };
-const dust = { enabled: false, count: 2048, intensity: 0.24, radius: 0.018, speed: 0.035 };
+const dust = {
+  enabled: false,
+  count: 250000,
+  intensity: 0.28,
+  radius: 0.009,
+  speed: 0.03,
+  spread: 1.35,
+};
 const post = {
   ao: true,
   aoIntensity: 0.6,
@@ -112,6 +124,9 @@ const post = {
   bloomIntensity: 0.08,
   bloomRadius: 0.7,
   bloomThreshold: 0.65,
+  grain: true,
+  grainIntensity: 0.085,
+  grainSize: 1.5,
 };
 const kineticInput = bindKineticWindow(
   kinetic,
@@ -131,7 +146,7 @@ function message(text: string) {
 }
 function showFullControls(show: boolean) {
   fullControls.hidden = !show;
-  quickMode.hidden = show;
+  quickControls.hidden = show;
 }
 function fail(error: unknown) {
   feedback.error = error instanceof Error ? error.message : String(error);
@@ -174,6 +189,7 @@ function applyView() {
       values.fogSpeed,
       values.fogFrequency,
       values.fogSpread,
+      values.microDetail,
     ]),
   );
   app?.setPaused(values.paused);
@@ -207,6 +223,9 @@ function applyPost() {
       post.bloomIntensity,
       post.bloomRadius,
       post.bloomThreshold,
+      +post.grain,
+      post.grainIntensity,
+      post.grainSize,
     ]),
   );
 }
@@ -222,7 +241,7 @@ function applyKinetic() {
   applyWindow();
 }
 function applyDust() {
-  app?.setDust(dust.enabled ? dust.count : 0, dust.intensity, dust.radius, dust.speed);
+  app?.setDust(dust.enabled ? dust.count : 0, dust.intensity, dust.radius, dust.speed, dust.spread);
 }
 function applyErosion() {
   app?.setErosion(
@@ -411,13 +430,14 @@ function createPane() {
   ] as const)
     dof.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
 
-  const motes = effects.addFolder({ title: "Dust bokeh", expanded: false });
+  const motes = effects.addFolder({ title: "Light particles", expanded: false });
   motes.addBinding(dust, "enabled", { label: "Enabled" }).on("change", applyDust);
   for (const [key, label, min, max, step] of [
-    ["count", "Count", 0, 8192, 64],
-    ["intensity", "Intensity", 0, 1, 0.01],
-    ["radius", "Grain radius", 0.005, 0.05, 0.001],
-    ["speed", "Drift speed", 0, 0.1, 0.001],
+    ["count", "Count", 0, 250000, 4000],
+    ["intensity", "Intensity", 0, 1.5, 0.01],
+    ["radius", "Grain radius", 0.002, 0.04, 0.001],
+    ["spread", "Leak spread", 0.2, 6, 0.05],
+    ["speed", "Drift speed", 0, 0.2, 0.002],
   ] as const)
     motes.addBinding(dust, key, { label, min, max, step }).on("change", applyDust);
 
@@ -429,6 +449,14 @@ function createPane() {
     ["bloomThreshold", "Threshold", 0, 1, 0.01],
   ] as const)
     bloom.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
+
+  const grain = effects.addFolder({ title: "Film grain", expanded: false });
+  grain.addBinding(post, "grain", { label: "Enabled" }).on("change", applyPost);
+  for (const [key, label, min, max, step] of [
+    ["grainIntensity", "Intensity", 0, 0.35, 0.005],
+    ["grainSize", "Grain size", 1, 4, 0.1],
+  ] as const)
+    grain.addBinding(post, key, { label, min, max, step }).on("change", applyPost);
 
   const mountain = pane.addFolder({ title: "Mountain range", expanded: false });
   const ridgeBindings: BindingApi[] = [];
@@ -493,13 +521,21 @@ function createPane() {
     physics.addBinding(values, key, { label, min, max, step }).on("change", applyErosion);
   simulation.addButton({ title: "Reset erosion" }).on("click", reset);
 
-  const heightDetail = pane.addFolder({ title: "Noise height map", expanded: true });
+  const heightDetail = pane.addFolder({ title: "Terrain detail", expanded: true });
   heightDetail.addBinding(values, "detailHeight", { label: "Enabled" }).on("change", applyView);
   heightDetail
-    .addBinding(values, "heightIntensity", { label: "Intensity", min: 0, max: 0.02, step: 0.001 })
+    .addBinding(values, "heightIntensity", {
+      label: "Height crags",
+      min: 0,
+      max: 0.12,
+      step: 0.002,
+    })
     .on("change", applyView);
   heightDetail
-    .addBinding(values, "heightUvScale", { label: "UV scale", min: 2, max: 8, step: 0.1 })
+    .addBinding(values, "heightUvScale", { label: "UV scale", min: 1, max: 10, step: 0.1 })
+    .on("change", applyView);
+  heightDetail
+    .addBinding(values, "microDetail", { label: "Micro detail", min: 0, max: 1.5, step: 0.02 })
     .on("change", applyView);
 
   const lighting = pane.addFolder({ title: "Material & HDR", expanded: false });
@@ -519,7 +555,7 @@ function createPane() {
   const fov = camera
     .addBinding(values, "fov", {
       label: "FOV (°)",
-      min: 15,
+      min: 25,
       max: 90,
       step: 1,
       hidden: values.orthographic,
@@ -528,7 +564,7 @@ function createPane() {
   const bounds = camera
     .addBinding(values, "orthoBound", {
       label: "Bounds ±",
-      min: 2,
+      min: 4.5,
       max: 30,
       step: 0.1,
       hidden: !values.orthographic,
@@ -537,7 +573,7 @@ function createPane() {
   const distance = camera
     .addBinding(values, "distance", {
       label: "Distance",
-      min: 6,
+      min: 21,
       max: 40,
       step: 0.5,
       hidden: values.orthographic,
@@ -558,13 +594,7 @@ function createPane() {
     applyProjection();
   });
   camera.addButton({ title: "Reset camera" }).on("click", () => {
-    Object.assign(values, {
-      yaw: 4.33746862411499,
-      pitch: 7.048839569091797,
-      distance: 28,
-      fov: 42,
-      orthoBound: 7.2,
-    });
+    Object.assign(values, cameraDefaults);
     app?.resetCamera();
     pane?.refresh();
   });
@@ -635,15 +665,18 @@ async function start() {
     if (disposed) return;
     created.setEnvironment(new Uint8Array(environment));
     applyView();
+    let frames = 0;
+    let lastMeter = performance.now();
     function frame(now: number) {
       if (disposed) return;
       try {
-        created.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2));
+        created.resize(canvas.clientWidth, canvas.clientHeight, CANVAS_RENDER_SCALE);
         kineticInput.update(now);
         const rendered = created.frame(now);
         frames++;
         if (now - lastMeter > 500) {
           feedback.fps = Math.round((frames * 1000) / (now - lastMeter));
+          fpsReadout.textContent = `${feedback.fps} FPS`;
           frames = 0;
           lastMeter = now;
           const camera = created.cameraState();

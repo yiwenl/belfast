@@ -135,13 +135,13 @@ fn window_column(angles: WindowAngles, column: u32, relative: vec2<f32>, gap: f3
     return WindowColumn(slope_x, angular_range(y_bounds - relative.y, gap));
 }
 
-fn window_light(normal: vec3<f32>, position: vec3<f32>,
+fn window_light(normal: vec3<f32>, geom_normal: vec3<f32>, position: vec3<f32>,
     pixel: vec3<f32>, depth_tolerance: f32) -> vec3<f32> {
     if (view.area_light.x <= 0.0 || position.z < view.window_center.z) { return vec3(0.0); }
     let fast_shadows = view.area_light.y > 0.5 && view.area_light.z > 0.5;
     var shadow_samples: array<f32, 8>;
     if (fast_shadows) {
-        shadow_samples = filtered_area_shadows(pixel, depth_tolerance, normal, position);
+        shadow_samples = filtered_area_shadows(pixel, depth_tolerance, geom_normal, position);
     }
     let view_dir = normalize(view.eye.xyz - position * view.eye.w);
     let albedo = srgb_to_linear(view.mesh_color.rgb);
@@ -169,7 +169,7 @@ fn window_light(normal: vec3<f32>, position: vec3<f32>,
                 visibility = shadow_samples[x + (y / 2u) * 4u];
             } else {
                 let emitter = vec3(position.xy + slope * gap, view.window_center.z);
-                visibility = window_light_visibility(receiver, normal, emitter);
+                visibility = window_light_visibility(receiver, geom_normal, emitter);
             }
             if (visibility == 0.0) { continue; }
             // Jacobian from the two projected angles to solid angle, including emitter foreshortening.

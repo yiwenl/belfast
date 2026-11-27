@@ -20,6 +20,9 @@ pub struct PostSettings {
     pub bloom_intensity: f32,
     pub bloom_radius: f32,
     pub bloom_threshold: f32,
+    pub grain_enabled: bool,
+    pub grain_intensity: f32,
+    pub grain_size: f32,
 }
 
 impl Default for PostSettings {
@@ -38,6 +41,9 @@ impl Default for PostSettings {
             bloom_intensity: 0.08,
             bloom_radius: 0.7,
             bloom_threshold: 0.65,
+            grain_enabled: true,
+            grain_intensity: 0.085,
+            grain_size: 1.5,
         }
     }
 }
@@ -55,6 +61,7 @@ struct PostUniform {
     ao: [f32; 4],
     dof: [f32; 4],
     bloom: [f32; 4],
+    grain: [f32; 4],
     screen: [f32; 4],
     window_center: [f32; 4],
     window_normal: [f32; 4],
@@ -424,6 +431,7 @@ impl PostProcess {
         camera_view: Mat4,
         perspective: bool,
         window: &Window,
+        grain_seed: f32,
     ) {
         let s = &self.settings;
         let center = camera_view.transform_point3(Vec3::from_slice(&window.center));
@@ -441,6 +449,16 @@ impl PostProcess {
                     },
                     s.bloom_radius,
                     s.bloom_threshold,
+                    0.0,
+                ],
+                grain: [
+                    if s.grain_enabled {
+                        s.grain_intensity
+                    } else {
+                        0.0
+                    },
+                    s.grain_size,
+                    grain_seed,
                     0.0,
                 ],
                 screen: [

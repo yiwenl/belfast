@@ -119,7 +119,7 @@ impl Fog {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D3,
@@ -129,7 +129,7 @@ impl Fog {
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
@@ -198,7 +198,7 @@ impl Fog {
             });
         Self {
             pipeline: make_pipeline("BeyondVolumetricFog", "fog_vertex", "fog_fragment"),
-            dust_pipeline: make_pipeline("BeyondDustBokeh", "dust_vertex", "dust_fragment"),
+            dust_pipeline: make_pipeline("BeyondLightParticles", "dust_vertex", "dust_fragment"),
             layout,
             group,
             noise,
@@ -272,7 +272,7 @@ impl Fog {
     ) {
         let mut pass = self.composite_pass(encoder, target, view_group, "BeyondDustComposite");
         pass.set_pipeline(&self.dust_pipeline);
-        pass.draw(0..6, 0..count);
+        pass.draw(0..3, 0..count);
     }
 
     fn composite_pass<'a>(

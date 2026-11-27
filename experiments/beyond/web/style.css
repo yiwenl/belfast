@@ -29,10 +29,13 @@ canvas {
   pointer-events: none;
 }
 #controls,
-#quick-mode {
+#quick-controls {
   position: fixed;
   top: 16px;
   right: 16px;
+}
+#quick-controls {
+  pointer-events: none;
 }
 #quick-mode {
   padding: 5px 8px;
@@ -42,6 +45,17 @@ canvas {
   color: #eee;
   font: inherit;
   font-size: 12px;
+  pointer-events: auto;
+}
+#fps {
+  width: fit-content;
+  margin: 4px 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #19191dcc;
+  color: #eee;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 #controls {
   width: 270px;

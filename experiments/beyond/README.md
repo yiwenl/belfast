@@ -10,6 +10,8 @@ pnpm --dir experiments/beyond dev
 
 Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; TypeScript/CSS use Vite hot reload. `pnpm --dir experiments/beyond build` produces `dist/`. WebGPU requires a supported browser on localhost or HTTPS.
 
+The canvas fills the viewport and renders at twice its CSS width and height on every display. If either dimension exceeds the GPU's maximum 2D texture size, both render dimensions scale down proportionally. PNG exports use the render dimensions.
+
 For local camera tracking, place `digit` and `kinetic` next to `belfast`. Run `npm ci` in each tracker checkout to build its package, then run `pnpm install` in `belfast`. Selecting a local camera mode loads its tracking model on demand.
 
 ### Preview on the same Wi-Fi
@@ -28,13 +30,13 @@ The original seeded 512 × 512 height field, mountain layouts, noise and hydraul
 
 The default lateral range uses height 2.8, ridge width 0.5, scale 1, rounding 0, three branch levels, surface noise 0.095 and noise floor 0.1. The default seed is `ooLT9ffAjkgzX26XDcxW38S9Q8nxjFEUatfVnL7LW7mu3qYeC9w`; a seed in the URL takes precedence.
 
-The window lies on the XY plane and faces +Z. Its default rectangle is centered at (0, 1.5, 0), with width 5 and height 3.5. In **Local camera - Digit**, four fingertips define a convex quadrilateral on the same plane. Moving the window or its corners updates the scene without regenerating the terrain.
+The window lies on the XY plane and faces +Z. Its default rectangle is centered at (0, 1.5, 0), with width 5.25 and height 3.5. In **Local camera - Digit**, four fingertips define a convex quadrilateral on the same plane. Moving the window or its corners updates the scene without regenerating the terrain.
 
 - Foreground terrain (`z >= window Z`) receives the window's white area light and still occludes the window, including outside its screen-space outline. A short transition inside the aperture blends into the rear HDR at the crossing.
 - Rear terrain is HDR-lit only when the camera ray crosses the aperture. Everything outside it stays black.
 - The aperture background is white and does not write depth, so rear mountains remain visible over it.
 - The aperture is single-sided: it closes when viewed from the -Z side.
-- Perspective and orthographic cameras share the same world-space aperture. The default is orthographic, with orbit 4.3375° from +Z, elevation 7.0488°, distance 28 and vertical bounds ±7.2. Reset camera restores this framing.
+- The default camera uses orthographic projection, orbit −20.0356° from +Z, elevation 4.4785°, distance 28 and vertical bounds ±5.9067. **Reset camera** restores these values in the current projection. Scroll and panel controls limit the orthographic half-height to a minimum of 4.5. In perspective, the minimum orbit distance is 21 and the minimum vertical field of view is 25°.
 - Terrain back faces are culled in the color and depth passes. Camera elevation is limited to 0° or above, and orbit around Y stays within ±75° of the front (+Z). Both limits apply to pointer dragging and panel controls, including after a camera reset. Bounded yaw clamps the drag target before angle wrapping and keeps damping within the allowed interval.
 - Four side walls follow the displayed terrain's boundary, including erosion and noise height detail, and extend down beyond the camera's visible range. Each frame, the closed bottom is placed at least one world unit below the lowest corner of the camera frustum, so a taller window cannot reveal a lower edge. This follows orbit, pan and zoom in both projection modes. The base writes depth and outputs opaque pure black, bypassing area lighting, HDR and the window transition. It also occludes the full- and half-resolution depth passes without supplying shadow samples for the terrain.
 
@@ -42,11 +44,11 @@ The area light emits from the visible opening toward +Z and uses the terrain's s
 
 Lighting uses 4 × 4 samples in projected angle space, weighted by their solid-angle Jacobian, with diffuse/GGX reflection. These samples follow the emitter's angular extent as the terrain approaches the window, avoiding the near-plane loss of light.
 
-**Noise height map** adds actual height displacement after erosion. A fixed-seed 1024 × 1024 signed noise texture combines two periodic value-noise layers: 85% smooth variation on a 16 × 16 lattice and 15% finer variation on a 32 × 32 lattice. Quintic interpolation smooths the transitions between lattice values, and wrapped coordinates keep repeated tiles seamless. The texture is generated once at initialization and repeats over the terrain's XZ UVs with linear filtering at LOD 0. It starts enabled at intensity 0.018 world units and UV scale 2; higher UV scale makes the bumps smaller. Disabling it or setting intensity to zero restores the original terrain height without restarting erosion.
+**Terrain detail** starts enabled. Four layers of domain-warped ridged noise displace the eroded surface, with **Height crags** at 0.039 world units and **UV scale** at 3.3. Higher UV scale makes smaller features. **Micro detail** adds finer variation to the surface shading and defaults to 0.35.
 
 A GPU pass prepares a separate display height field only when erosion, terrain reset or the noise controls change. Mesh positions, surface normals, area-light and HDR shadows, the height-map overlay and height-data export share this field. Noise is sampled once per terrain vertex during that update, not during each shadow-ray step. The hydraulic simulation keeps its original height field, so this detail does not accumulate or change the erosion result. Both current and initial display heights receive the same displacement; soil and erosion channels remain unchanged.
 
-The mesh remains 512 × 512, with no tessellation. UV scale ranges from 2 to 8; at 8 the finer noise layer has about two terrain vertices per lattice cell. The denser texture samples the smooth noise without increasing mesh resolution. Fine cast shadows remain limited by the existing shadow-ray spacing and bias.
+The mesh has 512 × 512 vertices. Mesh resolution, shadow-ray spacing and bias limit how much fine relief appears in cast shadows.
 
 **Fast area shadows** is on by default. It traces eight shadow rays (4 × 2 angular samples, up to 32 height-field steps each) at half the canvas width and height. Depth passes at both resolutions exclude hidden terrain before expensive shading. The eight visibility results and surface normals are stored separately from the lighting; four neighboring shadow pixels are combined using depth and normal agreement at full resolution. The original 16 light samples remain, each sharing a shadow result with one neighboring row.
 
@@ -78,18 +80,19 @@ Ambient occlusion, depth of field and bloom start enabled. Dust bokeh starts dis
 
 ## Controls
 
-Beyond opens with a single tracking selector offering **Off**, **Local camera - Digit** and **Local camera - Kinect**. Press `/` to open the full controls and press it again to return. Both views share the current tracking mode and scene settings. You can select **WebSocket** in the full controls.
+Beyond opens with a tracking selector offering **Off**, **Local camera - Digit** and **Local camera - Kinect**. The FPS readout below it uses the same half-second average as the full panel. Press `/` to open the full controls and press it again to return. Both views share the current tracking mode and scene settings. You can select **WebSocket** in the full controls.
 
 - **Window:** width, height and XYZ position in world units; **Light intensity** (0–20), **Light shadows** (master on/off), and **Fast area shadows** (on: eight samples at half resolution; off: original 16 samples at full resolution). All update live without restarting erosion.
 - **Kinetic window** offers a **Mode** selector (**Off** by default, **WebSocket**, **Local camera - Digit**, or **Local camera - Kinect**), **X span** (1–24, default 12), **X offset** (−6–6, default 0), **Width scale** (0.1–3, default 1), **Smoothing (s)** (0–1, default 0.18), status and tracked hand count. **Off** gives manual control of the rectangle.
 - **Volumetric fog:** **Enabled**, **Intensity** (0–0.1, default 0.023), **Speed** (0–0.1 world units/second along the main drift axis, default 0.019; zero freezes it), **Noise frequency** (0.2–3, default 2.05), and **Spread (°)** (0–45°, default 15°). Changes do not restart erosion.
 - **Post-processing → Ambient occlusion:** **Enabled**, **Intensity** (0–2, default 0.6), **Radius** (0.02–2, default 0.35), **Bias** (0–0.1, default 0.015), **Power** (0.5–4, default 1.5).
 - **Post-processing → Depth of field:** **Enabled**, **Focus distance** (0.1–80, default 28), **Aperture** (0–0.1, default 0.025), **Max blur (px)** (0–32, default 12). Larger aperture increases blur away from the focus plane.
-- **Post-processing → Dust bokeh** has controls for count (default 2,048), intensity (0.24), grain radius in world units (0.018), and drift speed (0.035). Zero speed freezes the motes. Turning off depth of field shows them in focus.
+- **Post-processing → Light particles** starts disabled. Enabling it draws 250,000 particles at intensity 0.28, grain radius 0.009, leak spread 1.35 and drift speed 0.03.
 - **Post-processing → Bloom:** **Enabled**, **Intensity** (0–0.3, default 0.08), **Radius** (0–1, default 0.7), **Threshold** (0–1, default 0.65). Lower threshold includes more of the image. All post controls update live without resetting erosion.
+- **Post-processing → Film grain** starts enabled at intensity 0.085 and grain size 1.5.
 - **Mountain range:** original lateral/radial/noise layouts, seed, direction, height, ridge shape, scale and noise. Changes regenerate terrain and reset erosion.
 - **Erosion:** pause, stop step, steps per frame, single batch and the original water/sediment controls.
-- **Noise height map:** **Enabled**, **Intensity** (0–0.02 world units) and **UV scale** (2–8) adjust actual terrain displacement live without resetting erosion.
+- **Terrain detail** controls height displacement with **Height crags** (0–0.12 world units) and **UV scale** (1–10). **Micro detail** (0–1.5) adjusts surface shading.
 - **Material & HDR:** material color, roughness and metallic apply to both sides. HDR brightness/orientation and **HDR shadows** affect the rear terrain and the short transition at the aperture. Environment defaults to 1.05, azimuth −74° and elevation 17°. HDR shadows start disabled.
 - **Camera:** orbit (−75° to +75°), elevation (minimum 0°), projection, distance/bounds and reset. Drag to orbit, Shift + drag to pan, scroll to zoom.
 - **Height map:** initial/current terrain selection and optional channel overlay.

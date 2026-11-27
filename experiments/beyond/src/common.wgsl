@@ -14,12 +14,12 @@ struct View {
     window_size: vec4<f32>, // bounding box size and its offset from center
     window_edges: array<vec4<f32>, 4>, // relative corner XY, inward unit normal XY
     area_light: vec4<f32>, // emitted radiance, terrain shadows, fast area shadows, padding
-    height_detail: vec4<f32>, // displacement in world units (zero disables), UV repeat scale
+    height_detail: vec4<f32>, // displacement in world units (zero disables), UV scale, micro-normal strength, padding
     base: vec4<f32>, // bottom Y in world units, below the camera frustum
     inverse_matrix: mat4x4<f32>,
     fog: vec4<f32>, // density, noise frequency, accumulated drift, tan(vertical spread half-angle)
-    dust: vec4<f32>, // intensity, world-space radius, accumulated drift, projection scale in pixels
-    lens: vec4<f32>, // focus distance, active aperture, maximum blur in pixels
+    dust: vec4<f32>, // intensity, world-space radius, accumulated drift, leak spread
+    lens: vec4<f32>, // focus distance, active aperture, maximum blur in pixels, projection scale in pixels
     camera_depth: vec4<f32>, // dot with homogeneous world position for axial focus distance
 };
 @group(0) @binding(0) var<uniform> view: View;
@@ -80,4 +80,58 @@ fn through_window(position: vec3<f32>) -> bool {
     // Reject intersections behind the camera or outside its near/far planes.
     if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w) { return false; }
     return window_margin(hit.xy) >= 0.0;
+}
+fn rock_hash(p: vec2<i32>) -> f32 {
+    let q = vec2<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y));
+    var n = q.x * 374761393u + q.y * 668265263u;
+    n = (n ^ (n >> 13u)) * 1274126177u;
+    return f32((n ^ (n >> 16u)) >> 8u) / 8388608.0 - 1.0;
+}
+fn rock_noise_deriv(p: vec2<f32>) -> vec3<f32> {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    let a = rock_hash(i);
+    let b = rock_hash(i + vec2(1, 0));
+    let c = rock_hash(i + vec2(0, 1));
+    let d = rock_hash(i + vec2(1, 1));
+    let k1 = b - a;
+    let k2 = c - a;
+    let k3 = a - b - c + d;
+    return vec3(
+        a + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
+        du.x * (k1 + k3 * u.y),
+        du.y * (k2 + k3 * u.x),
+    );
+}
+// Returns (ridged_height_centered, d/dx, d/dz) in world XZ; footprint fades octaves near Nyquist.
+fn ridged_rock(p: vec2<f32>, base_freq: f32, octaves: u32, footprint: f32) -> vec3<f32> {
+    let octave_rot = mat2x2<f32>(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+    var q = p * base_freq;
+    var rot = mat2x2<f32>(vec2(1.0, 0.0), vec2(0.0, 1.0));
+    var freq = base_freq;
+    var amp = 0.55;
+    var sum = 0.0;
+    var grad = vec2(0.0);
+    var norm = 0.0;
+    for (var i = 0u; i < octaves; i++) {
+        let fade = select(1.0, 1.0 - smoothstep(0.22, 0.68, footprint * freq), footprint > 0.0);
+        if (fade <= 0.001) { break; }
+        let n = rock_noise_deriv(q);
+        // Smooth abs keeps ridges razor-like without gradient singularities at zero crossings.
+        let a = sqrt(n.x * n.x + 0.005);
+        let ridge = 1.0 - a;
+        let r2 = ridge * ridge;
+        let dr2 = (2.0 * ridge * (-n.x / a)) * n.yz;
+        let w = amp * fade;
+        sum += (r2 - 0.36) * w;
+        grad += (transpose(rot) * dr2) * (freq * w);
+        norm += w;
+        q = (octave_rot * q) * 2.03 + vec2(17.3, 31.7);
+        rot = octave_rot * rot;
+        freq *= 2.03;
+        amp *= 0.54;
+    }
+    return vec3(sum / max(norm, 0.001), grad);
 }

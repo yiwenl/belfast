@@ -50,27 +50,49 @@ fn pbr_output(color: vec3<f32>) -> vec3<f32> {
     // Post-processing filters linear color and performs the display transfer once at the end.
     return tone_map(color);
 }
+struct MicroSurface {
+    normal: vec3<f32>,
+    cavity: f32,
+};
+fn rock_micro_surface(geom_normal: vec3<f32>, world_pos: vec3<f32>, footprint: f32) -> MicroSurface {
+    let strength = view.height_detail.z;
+    if (strength <= 0.0) { return MicroSurface(geom_normal, 1.0); }
+    let base_freq = max(view.height_detail.y * 2.2, 2.0);
+    let slope = clamp(1.0 - geom_normal.y, 0.0, 1.0);
+    // Warp XZ slightly by elevation on steep cliffs to break horizontal banding into rocky flutes.
+    let p = world_pos.xz + geom_normal.xz * (world_pos.y * 0.14);
+    let rock = ridged_rock(p, base_freq, 5u, footprint);
+    let scale = strength * mix(0.042, 0.072, slope) / max(base_freq * 0.2, 0.4);
+    let g = vec3(rock.y, 0.0, rock.z) * scale;
+    let tangent_grad = g - geom_normal * dot(geom_normal, g);
+    let normal = normalize(geom_normal - tangent_grad);
+    let cavity = clamp(1.0 + rock.x * min(strength, 1.2) * 0.35, 0.72, 1.15);
+    return MicroSurface(normal, cavity);
+}
 @fragment
 fn mesh_fragment(in: Vertex) -> @location(0) vec4<f32> {
     let depth_tolerance = max(fwidth(in.position.z) * 2.0, 0.00001);
+    let footprint = max(length(dpdx(in.world_position.xz)), length(dpdy(in.world_position.xz)));
     if (in.is_base != 0u) { return vec4(0.0, 0.0, 0.0, 1.0); }
     if (in.world_position.z >= view.window_center.z) {
-        let normal = normal_at(in.grid_position);
-        var lit = window_light(normal, in.world_position, in.position.xyz, depth_tolerance);
+        let geom_normal = normal_at(in.grid_position);
+        let micro = rock_micro_surface(geom_normal, in.world_position, footprint);
+        var lit = window_light(micro.normal, geom_normal, in.world_position, in.position.xyz, depth_tolerance);
         let gap = in.world_position.z - view.window_center.z;
         let blend_depth = min(min(view.window_size.x, view.window_size.y) * 0.2, window_margin(in.world_position.xy));
         let camera_side = view.eye.z - view.window_center.z * view.eye.w;
         if (camera_side > 0.00001 && blend_depth > 0.0 && gap < blend_depth && view.area_light.x > 0.0) {
             // Match the rear at the crossing; taper the transition to zero at the aperture edges.
             let blend = (1.0 - smoothstep(0.0, blend_depth, gap)) * smoothstep(0.0, 1.0, view.area_light.x);
-            lit = mix(lit, pbr(normal, in.world_position), blend);
+            lit = mix(lit, pbr(micro.normal, in.world_position), blend);
         }
-        return vec4(pbr_output(lit), 1.0);
+        return vec4(pbr_output(lit * micro.cavity), 1.0);
     }
     // Rear terrain outside the aperture stays black and still writes depth.
     if (!through_window(in.world_position)) { return vec4(0.0, 0.0, 0.0, 1.0); }
-    let normal = normal_at(in.grid_position);
-    return vec4(pbr_output(pbr(normal, in.world_position)), 1.0);
+    let geom_normal = normal_at(in.grid_position);
+    let micro = rock_micro_surface(geom_normal, in.world_position, footprint);
+    return vec4(pbr_output(pbr(micro.normal, in.world_position) * micro.cavity), 1.0);
 }
 @vertex
 fn window_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {

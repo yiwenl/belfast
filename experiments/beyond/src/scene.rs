@@ -54,7 +54,7 @@ pub struct Scene {
     pub display_terrain: Buffer,
     height_compute: Compute,
     height_group: BindGroup,
-    last_height_detail: Option<[f32; 4]>,
+    last_height_detail: Option<[f32; 2]>,
     droplets: Buffer,
     sim_uniform: Buffer,
     view_uniform: Buffer,
@@ -83,6 +83,7 @@ pub struct Scene {
     pub post: PostProcess,
     fog_phase: f32,
     dust_phase: f32,
+    grain_time: f32,
     last_peak_initial: Option<bool>,
     width: u32,
     height: u32,
@@ -117,6 +118,7 @@ pub struct Scene {
     pub dust_intensity: f32,
     pub dust_radius: f32,
     pub dust_speed: f32,
+    pub dust_spread: f32,
 }
 
 fn buffer_entry(
@@ -232,38 +234,6 @@ fn rgba16_texture(
     );
     texture
 }
-fn noise_height_texture(device: &Device) -> wgpu::Texture {
-    const SIZE: usize = 1024;
-    let mut state = 0xa511e9b3_u32;
-    let mut random = || {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state as f32 / u32::MAX as f32 * 2.0 - 1.0
-    };
-    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-    let mut heights = vec![0.0; SIZE * SIZE];
-    for (cells, weight) in [(16_usize, 0.85), (32, 0.15)] {
-        let lattice: Vec<f32> = (0..cells * cells).map(|_| random()).collect();
-        let at = |x: usize, y: usize| lattice[(y % cells) * cells + x % cells];
-        for y in 0..SIZE {
-            // Sample texel centers and wrap the lattice so Repeat joins without a seam.
-            let py = (y as f32 + 0.5) * cells as f32 / SIZE as f32;
-            let iy = py.floor() as usize;
-            let v = fade(py.fract());
-            for x in 0..SIZE {
-                let px = (x as f32 + 0.5) * cells as f32 / SIZE as f32;
-                let ix = px.floor() as usize;
-                let u = fade(px.fract());
-                let top = at(ix, iy) * (1.0 - u) + at(ix + 1, iy) * u;
-                let bottom = at(ix, iy + 1) * (1.0 - u) + at(ix + 1, iy + 1) * u;
-                heights[y * SIZE + x] += weight * (top * (1.0 - v) + bottom * v);
-            }
-        }
-    }
-    let rgba: Vec<f32> = heights.into_iter().flat_map(|h| [h, 0.0, 0.0, 1.0]).collect();
-    rgba16_texture(device, SIZE as u32, SIZE as u32, &rgba, "MountainNoiseHeight")
-}
 fn view_bind_group(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
@@ -375,6 +345,29 @@ fn msaa_color(device: &Device, width: u32, height: u32) -> wgpu::TextureView {
         .create_view(&Default::default())
 }
 impl Scene {
+    pub(crate) const DEFAULT_FOV_DEGREES: f32 = 42.0;
+    pub(crate) const DEFAULT_ORTHO_BOUND: f32 = 5.906_666_8;
+
+    pub(crate) fn default_orbit() -> BelfastResult<OrbitalControl> {
+        let mut control = OrbitalControl::new(OrbitalControlOptions {
+            center: [0.0, 1.0, 0.0],
+            radius: 28.0,
+            min_radius: 21.0,
+            max_radius: 40.0,
+            rotate_sensitivity: 0.006,
+            ..Default::default()
+        })?;
+        control.set_min_pitch(0.0);
+        control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
+        control.snap_yaw((-20.035_62_f32).to_radians());
+        control.snap_pitch(4.478_471_f32.to_radians());
+        Ok(control)
+    }
+
+    pub(crate) fn set_ortho_bound(&mut self, bound: f32) {
+        self.ortho_bound = bound.clamp(4.5, 30.0);
+    }
+
     pub fn new(device: &Device) -> BelfastResult<Self> {
         let terrain = Buffer::create(
             device,
@@ -500,16 +493,6 @@ impl Scene {
             ),
             ComputeOptions::new("MountainHeightDetail"),
         );
-        let height_texture = noise_height_texture(device);
-        let height_view = height_texture.create_view(&Default::default());
-        let height_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("MountainHeightSampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let height_group = BindGroup::create(
             device,
             &height_compute.get_bind_group_layout(0),
@@ -517,14 +500,6 @@ impl Scene {
                 resource(0, &view_uniform),
                 resource(1, &terrain),
                 resource(2, &display_terrain),
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&height_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&height_sampler),
-                },
             ],
             "MountainHeightDetailGroup",
         );
@@ -735,25 +710,15 @@ impl Scene {
         let area_depth_pipeline = make_area_pipeline(true, 1);
         let terrain_depth_pipeline = make_area_pipeline(true, MSAA_SAMPLES);
         let area_shadow_pipeline = make_area_pipeline(false, 1);
-        let mut camera = PerspectiveCamera::new(42.0_f32.to_radians(), 1.0, 0.1, 100.0);
-        let mut control = OrbitalControl::new(OrbitalControlOptions {
-            center: [0.0, 1.0, 0.0],
-            radius: 28.0,
-            min_radius: 6.0,
-            max_radius: 40.0,
-            rotate_sensitivity: 0.006,
-            ..Default::default()
-        })?;
-        control.set_min_pitch(0.0);
-        control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
-        control.snap_yaw(4.3374686_f32.to_radians());
-        control.snap_pitch(7.0488396_f32.to_radians());
+        let mut camera =
+            PerspectiveCamera::new(Self::DEFAULT_FOV_DEGREES.to_radians(), 1.0, 0.1, 100.0);
+        let mut control = Self::default_orbit()?;
         control.update(0.0, &mut camera);
         let scene = Self {
             camera,
             control,
             orthographic: true,
-            ortho_bound: 7.2,
+            ortho_bound: Self::DEFAULT_ORTHO_BOUND,
             skeleton: SkeletonInput::default(),
             terrain,
             display_terrain,
@@ -788,6 +753,7 @@ impl Scene {
             post,
             fog_phase: 0.0,
             dust_phase: 0.0,
+            grain_time: 0.0,
             last_peak_initial: None,
             width: 2,
             height: 1,
@@ -808,20 +774,21 @@ impl Scene {
             metallic: 0.0,
             mesh_color: [0.6, 0.6, 0.6, 1.0],
             shadows: false,
-            window: Window::rectangle(0.0, 1.5, 0.0, 5.0, 3.5),
+            window: Window::rectangle(0.0, 1.5, 0.0, 5.25, 3.5),
             area_intensity: 8.3,
             area_shadows: true,
             fast_area_shadows: true,
-            height_detail: [0.018, 2.0, 0.0, 0.0],
+            height_detail: [0.039, 3.3, 0.35, 0.0],
             fog_enabled: true,
             fog_intensity: 0.023,
             fog_speed: 0.019,
             fog_frequency: 2.05,
             fog_spread_degrees: 15.0,
             dust_count: 0,
-            dust_intensity: 0.24,
-            dust_radius: 0.018,
-            dust_speed: 0.035,
+            dust_intensity: 0.28,
+            dust_radius: 0.009,
+            dust_speed: 0.03,
+            dust_spread: 1.35,
         };
         scene.set_erosion(
             device,
@@ -901,6 +868,7 @@ impl Scene {
         self.control.update(delta_seconds, &mut self.camera);
         self.fog_phase += delta_seconds * self.fog_speed;
         self.dust_phase += delta_seconds * self.dust_speed;
+        self.grain_time = (self.grain_time + delta_seconds * 24.0) % 4096.0;
         let yaw = self.light_yaw.to_radians();
         let pitch = self.light_pitch.to_radians();
         let light = [
@@ -949,6 +917,7 @@ impl Scene {
             camera_view,
             !self.orthographic,
             &self.window,
+            self.grain_time.floor(),
         );
         let mut base_bottom = -0.6_f32;
         for z in [0.0, 1.0] {
@@ -959,6 +928,8 @@ impl Scene {
                 }
             }
         }
+        let mut lens = self.post.settings.lens();
+        lens[3] = view_projection.row(1).truncate().length() * self.height as f32 * 0.5;
         self.view_uniform.write(
             device,
             &[ViewUniform {
@@ -1004,9 +975,9 @@ impl Scene {
                 ],
                 dust: [
                     self.dust_intensity, self.dust_radius, self.dust_phase,
-                    view_projection.row(1).truncate().length() * self.height as f32 * 0.5,
+                    self.dust_spread,
                 ],
-                lens: self.post.settings.lens(),
+                lens,
                 camera_depth: (-camera_view.row(2)).to_array(),
             }],
             0,
@@ -1046,17 +1017,18 @@ impl Scene {
             }
         }
         self.steps += count;
-        if count > 0 || self.last_height_detail != Some(self.height_detail) {
+        let height_params = [self.height_detail[0], self.height_detail[1]];
+        if count > 0 || self.last_height_detail != Some(height_params) {
             self.height_compute.run(
                 &mut encoder,
                 Some(&self.height_group),
                 [GRID.div_ceil(8), GRID.div_ceil(8), 1],
                 None,
             );
-            self.last_height_detail = Some(self.height_detail);
+            self.last_height_detail = Some(height_params);
             self.last_peak_initial = None;
         }
-        if (fog_active || dust_active) && self.last_peak_initial != Some(self.show_initial) {
+        if fog_active && self.last_peak_initial != Some(self.show_initial) {
             self.fog.update_peak(&mut encoder);
             self.last_peak_initial = Some(self.show_initial);
         }
