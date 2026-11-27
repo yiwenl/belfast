@@ -2,6 +2,7 @@
 @group(1) @binding(1) var density_noise: texture_3d<f32>;
 @group(1) @binding(2) var noise_sampler: sampler;
 @group(1) @binding(3) var<storage, read> mountain_peak: vec4<f32>;
+@group(2) @binding(0) var half_fog: texture_2d<f32>;
 
 const BEAM_LENGTH: f32 = 8.0;
 
@@ -96,17 +97,23 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     return p.xyz / p.w;
 }
 
-@fragment fn fog_fragment(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
-    let axis = beam_axis();
-    if (axis.z <= 0.0) { return vec4(0.0); }
+fn fog_ndc(pixel: vec2<f32>) -> vec2<f32> {
+    return pixel / view.screen.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+}
+
+fn fog_endpoint(pixel: vec2<f32>) -> vec3<f32> {
     // The nearest MSAA sample conservatively stops fog at silhouettes and the black base.
     var depth = 1.0;
     for (var sample = 0u; sample < textureNumSamples(scene_depth); sample++) {
-        depth = min(depth, textureLoad(scene_depth, vec2<i32>(pixel.xy), i32(sample)));
+        depth = min(depth, textureLoad(scene_depth, vec2<i32>(pixel), i32(sample)));
     }
-    let ndc = pixel.xy / view.screen.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-    let origin = unproject(ndc, 0.0);
-    let end = unproject(ndc, depth);
+    return unproject(fog_ndc(pixel), depth);
+}
+
+fn march_fog(pixel: vec2<f32>, end: vec3<f32>) -> vec4<f32> {
+    let axis = beam_axis();
+    if (axis.z <= 0.0) { return vec4(0.0); }
+    let origin = unproject(fog_ndc(pixel), 0.0);
     let ray_length = length(end - origin);
     if (ray_length < 0.0001) { return vec4(0.0); }
     let direction = (end - origin) / ray_length;
@@ -123,7 +130,7 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
 
     let step_length = (stop - start) / 16.0;
     // Static pixel jitter hides step bands without flickering as time advances.
-    let jitter = fract(52.9829189 * fract(dot(floor(pixel.xy), vec2(0.06711056, 0.00583715))));
+    let jitter = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
     var transmission = 1.0;
     var scattering = 0.0;
     for (var i = 0u; i < 16u; i++) {
@@ -144,4 +151,39 @@ fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     }
     let opacity = 1.0 - transmission;
     return vec4(vec3(scattering), opacity);
+}
+
+@fragment fn fog_fragment(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
+    return march_fog(pixel.xy, fog_endpoint(pixel.xy));
+}
+
+@fragment fn fog_half_fragment(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
+    // Sample a real full-resolution pixel so its ray and its occluding depth agree.
+    let full_pixel = floor(pixel.xy) * 2.0 + 0.5;
+    let end = fog_endpoint(full_pixel);
+    let fog = march_fog(full_pixel, end);
+    return vec4(fog.r, fog.a, dot(view.camera_depth, vec4(end, 1.0)), 1.0);
+}
+
+@fragment fn fog_upsample(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
+    let end = fog_endpoint(pixel.xy);
+    let depth = dot(view.camera_depth, vec4(end, 1.0));
+    let tolerance = max(0.05, depth * 0.005);
+    let half_pixel = (pixel.xy - 0.5) * 0.5;
+    let fraction = fract(half_pixel);
+    let last = vec2<i32>(textureDimensions(half_fog)) - 1;
+    var fog = vec2(0.0);
+    var weight_sum = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let offset = vec2(i % 2, i / 2);
+        let tap = textureLoad(half_fog, min(vec2<i32>(half_pixel) + offset, last), 0);
+        let spatial = mix(1.0 - fraction, fraction, vec2<f32>(offset));
+        let weight = spatial.x * spatial.y * (1.0 - smoothstep(tolerance, 2.0 * tolerance, abs(tap.b - depth)));
+        fog += tap.rg * weight;
+        weight_sum += weight;
+    }
+    // A thin ridge can fall between all half-res samples. Integrate just that ray at its own depth.
+    if (weight_sum < 0.001) { return march_fog(pixel.xy, end); }
+    fog /= weight_sum;
+    return vec4(fog.xxx, fog.y);
 }

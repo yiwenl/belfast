@@ -251,7 +251,7 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setView)]
     pub fn set_view(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 28 || values.iter().any(|v| !v.is_finite()) {
+        if !(28..=29).contains(&values.len()) || values.iter().any(|v| !v.is_finite()) {
             return Err(js_error("Invalid view settings"));
         }
         self.scene.light_yaw = values[0];
@@ -288,6 +288,7 @@ impl ExperimentApp {
         self.scene.fog_speed = values[24].clamp(0.0, 0.1);
         self.scene.fog_frequency = values[25].clamp(0.2, 3.0);
         self.scene.fog_spread_degrees = values[26].clamp(0.0, 45.0);
+        self.scene.fog_half_resolution = values.get(28).is_some_and(|v| *v > 0.5);
         Ok(())
     }
 

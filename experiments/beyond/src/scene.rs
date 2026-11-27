@@ -110,6 +110,7 @@ pub struct Scene {
     pub fast_area_shadows: bool,
     pub height_detail: [f32; 4],
     pub fog_enabled: bool,
+    pub fog_half_resolution: bool,
     pub fog_intensity: f32,
     pub fog_speed: f32,
     pub fog_frequency: f32,
@@ -545,10 +546,15 @@ impl Scene {
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
         let msaa_color = msaa_color(device, 2, 1);
-        let fog = Fog::new(
-            device, &view_layout, &view_uniform, &display_terrain, &msaa_depth,
-        );
         let post = PostProcess::new(device, &msaa_depth);
+        let fog = Fog::new(
+            device,
+            &view_layout,
+            &view_uniform,
+            &display_terrain,
+            &msaa_depth,
+            &post.color_layout,
+        );
         let area_shadow_layout = device.gpu().create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("BeyondAreaShadowLayout"),
@@ -780,6 +786,7 @@ impl Scene {
             fast_area_shadows: true,
             height_detail: [0.039, 3.3, 0.35, 0.0],
             fog_enabled: true,
+            fog_half_resolution: true,
             fog_intensity: 0.023,
             fog_speed: 0.019,
             fog_frequency: 2.05,
@@ -1138,7 +1145,8 @@ impl Scene {
         }
         let fog_target = self.post.before_fog(&mut encoder);
         if fog_active {
-            self.fog.render(&mut encoder, fog_target, &self.view_group);
+            let half_target = self.fog_half_resolution.then(|| self.post.half_fog_target());
+            self.fog.render(&mut encoder, fog_target, &self.view_group, half_target);
         }
         self.post.finish(&mut encoder, target, |encoder, focused| {
             if dust_active {

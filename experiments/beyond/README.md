@@ -10,7 +10,7 @@ pnpm --dir experiments/beyond dev
 
 Open <http://localhost:5188>. Rust/WGSL edits rebuild Wasm and reload the page; TypeScript/CSS use Vite hot reload. `pnpm --dir experiments/beyond build` produces `dist/`. WebGPU requires a supported browser on localhost or HTTPS.
 
-The canvas fills the viewport and renders at twice its CSS width and height on every display. If either dimension exceeds the GPU's maximum 2D texture size, both render dimensions scale down proportionally. PNG exports use the render dimensions.
+The canvas fills the viewport. At the top of the full controls, **Render scale** switches the render width and height between 1×, 1.5× and 2× their CSS dimensions. It defaults to 1.5×. **Half-res fog** toggles the fog resolution independently, with live FPS directly below. If either dimension exceeds the GPU's maximum 2D texture size, both render dimensions scale down proportionally. PNG exports use the render dimensions.
 
 For local camera tracking, place `digit` and `kinetic` next to `belfast`. Run `npm ci` in each tracker checkout to build its package, then run `pnpm install` in `belfast`. Selecting a local camera mode loads its tracking model on demand.
 
@@ -64,7 +64,9 @@ The foreground/rear transition spans at most 20% of the smaller window dimension
 
 Sixteen steps integrate density and transmission through a frustum that starts at the aperture and expands over eight world units along the beam. Cross-sections stay parallel to the window and preserve its shape. **Spread (°)** independently controls expansion relative to distance along the beam (0–45°, default 15°). Zero makes its sides parallel. A quintic density fade softens the side faces, ramps in over the first 0.5 world units, and fades out from distance 3 to 8 along the beam. A seeded 32³ noise texture supplies two scales of variation and drifts slowly in world space. Changing speed is continuous, and speed zero freezes the drift independently of erosion. Higher noise frequency makes the variations smaller.
 
-The fog follows the window's position and shape, with approximate scattering that fades with distance from the aperture and responds to the area-light intensity. Density also falls exponentially with height above the floor at world Y = 0, halving every world unit; this factor stays at one below the floor. This height falloff is independent of window position and does not follow individual mountain slopes. Camera depth stops it at terrain and the black base. It adds no density behind the window and leaves the rear HDR lighting unchanged, although foreground mist can appear in front of that view. The pass runs after terrain and before the height-map overlay; disabling fog, setting its intensity to zero, or turning the area light off skips it. This first version has no additional light-shadow rays or volumetric shafts. It uses sixteen full-resolution steps and conservative MSAA depth, so fine density details and silhouette edges are approximate.
+The fog follows the window's position and shape, with approximate scattering that fades with distance from the aperture and responds to the area-light intensity. Density also falls exponentially with height above the floor at world Y = 0, halving every world unit; this factor stays at one below the floor. This height falloff is independent of window position and does not follow individual mountain slopes. Camera depth stops it at terrain and the black base. It adds no density behind the window and leaves the rear HDR lighting unchanged, although foreground mist can appear in front of that view. The pass runs after terrain and before the height-map overlay; disabling fog, setting its intensity to zero, or turning the area light off skips it. This first version has no additional light-shadow rays or volumetric shafts.
+
+**Half-res fog** starts enabled. It marches fog at half the canvas width and height, then blends neighboring samples according to their distance and terrain depth. At a thin silhouette with no matching sample it marches that pixel at full resolution. Turning the toggle off marches fog directly at canvas resolution. Both modes use the same 16 steps per ray and animate continuously when switching.
 
 SVG, paper preview, ink layers, mesh contours and the old line-layer demo remain removed. PNG capture and height-data JSON export remain; height data contains the terrain surface, with the base generated only for rendering.
 
@@ -98,7 +100,7 @@ Beyond opens with a tracking selector offering **Off**, **Local camera - Digit**
 - **Height map:** initial/current terrain selection and optional channel overlay.
 - **Save PNG / Cmd+S / Ctrl+S:** capture the rendered canvas without the controls.
 - **Save height data:** export interleaved displayed height, displayed initial height, deposited soil and erosion channels with settings. The first two channels include the active noise height detail.
-- **Status:** simulation steps, FPS and errors. Initialization/rendering errors automatically expand this folder.
+- **Status** shows simulation progress, step count and errors. Initialization and rendering errors automatically expand this folder.
 
 The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.
 

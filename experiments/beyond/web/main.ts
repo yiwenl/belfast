@@ -8,7 +8,6 @@ import { DEFAULT_HASH, newHash } from "./hash";
 import { download, savePng } from "./export";
 import "./style.css";
 
-const CANVAS_RENDER_SCALE = 2;
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
 const quickControls = document.querySelector<HTMLElement>("#quick-controls")!;
 const quickMode = document.querySelector<HTMLSelectElement>("#quick-mode")!;
@@ -24,6 +23,7 @@ const cameraDefaults = {
   orthoBound: 5.9066667556762695,
 };
 const values = {
+  renderScale: 1.5,
   seed: url.searchParams.get("seed") || DEFAULT_HASH,
   rangeMode: 0,
   height: 2.8,
@@ -70,6 +70,7 @@ const values = {
   areaShadows: true,
   fastAreaShadows: true,
   fog: true,
+  fogHalfResolution: true,
   fogIntensity: 0.023,
   fogSpeed: 0.019,
   fogFrequency: 2.05,
@@ -190,6 +191,7 @@ function applyView() {
       values.fogFrequency,
       values.fogSpread,
       values.microDetail,
+      +values.fogHalfResolution,
     ]),
   );
   app?.setPaused(values.paused);
@@ -319,6 +321,12 @@ function createPane() {
     title: "Beyond",
     container: fullControls,
   });
+  pane.addBinding(values, "renderScale", {
+    label: "Render scale",
+    options: { "1×": 1, "1.5×": 1.5, "2×": 2 },
+  });
+  pane.addBinding(values, "fogHalfResolution", { label: "Half-res fog" }).on("change", applyView);
+  pane.addBinding(feedback, "fps", { label: "FPS", readonly: true, interval: 250 });
   const aperture = pane.addFolder({ title: "Window" });
   for (const [key, label, min, max, step] of [
     ["windowWidth", "Width", 0.25, 12, 0.05],
@@ -616,11 +624,10 @@ function createPane() {
     pendingHeights = true;
   });
   statusFolder = pane.addFolder({ title: "Status", expanded: false });
-  for (const key of ["status", "steps", "fps", "error"] as const)
+  for (const key of ["status", "steps", "error"] as const)
     statusFolder.addBinding(feedback, key, {
       readonly: true,
       interval: 250,
-      label: key === "fps" ? "FPS" : key,
     });
 }
 
@@ -670,7 +677,7 @@ async function start() {
     function frame(now: number) {
       if (disposed) return;
       try {
-        created.resize(canvas.clientWidth, canvas.clientHeight, CANVAS_RENDER_SCALE);
+        created.resize(canvas.clientWidth, canvas.clientHeight, values.renderScale);
         kineticInput.update(now);
         const rendered = created.frame(now);
         frames++;

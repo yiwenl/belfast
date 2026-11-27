@@ -113,7 +113,7 @@ pub struct PostProcess {
     uniform: Buffer,
     sampler: wgpu::Sampler,
     common_layout: wgpu::BindGroupLayout,
-    color_layout: wgpu::BindGroupLayout,
+    pub(crate) color_layout: wgpu::BindGroupLayout,
     resolve: wgpu::RenderPipeline,
     ao: wgpu::RenderPipeline,
     ao_composite: wgpu::RenderPipeline,
@@ -490,6 +490,11 @@ impl PostProcess {
     }
     pub fn scene_target(&self) -> &wgpu::TextureView {
         &self.targets.colors[0].view
+    }
+
+    pub(crate) fn half_fog_target(&self) -> (&wgpu::TextureView, &wgpu::BindGroup) {
+        // AO has already been composited by before_fog, so its half-size surface is free.
+        (&self.targets.ao.view, &self.targets.ao.group)
     }
 
     fn draw(

@@ -2,6 +2,8 @@ use belfast::{BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device};
 
 pub struct Fog {
     pipeline: wgpu::RenderPipeline,
+    half_pipeline: wgpu::RenderPipeline,
+    upsample_pipeline: wgpu::RenderPipeline,
     dust_pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
@@ -19,6 +21,7 @@ impl Fog {
         view_uniform: &Buffer,
         terrain: &Buffer,
         depth: &wgpu::TextureView,
+        half_texture_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let peak = Buffer::create(device, 16, BufferUsage::storage(), "BeyondFogPeak");
         let peak_compute = Compute::new(
@@ -169,11 +172,16 @@ impl Fog {
                     bind_group_layouts: &[Some(view_layout), Some(&layout)],
                     immediate_size: 0,
                 });
-        let make_pipeline = |label, vertex, fragment| device
-            .gpu()
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let gpu = device.gpu();
+        let upsample_layout = gpu.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("BeyondFogUpsampleLayout"),
+            bind_group_layouts: &[Some(view_layout), Some(&layout), Some(half_texture_layout)],
+            immediate_size: 0,
+        });
+        let make_pipeline = |label, vertex, fragment, pipeline_layout, blend| {
+            gpu.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&pipeline_layout),
+                layout: Some(pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
@@ -185,7 +193,7 @@ impl Fog {
                     entry_point: Some(fragment),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: crate::post::COLOR_FORMAT,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: Default::default(),
@@ -195,10 +203,22 @@ impl Fog {
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
-            });
+            })
+        };
+        let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         Self {
-            pipeline: make_pipeline("BeyondVolumetricFog", "fog_vertex", "fog_fragment"),
-            dust_pipeline: make_pipeline("BeyondLightParticles", "dust_vertex", "dust_fragment"),
+            pipeline: make_pipeline(
+                "BeyondVolumetricFog", "fog_vertex", "fog_fragment", &pipeline_layout, over,
+            ),
+            half_pipeline: make_pipeline(
+                "BeyondHalfFog", "fog_vertex", "fog_half_fragment", &pipeline_layout, None,
+            ),
+            upsample_pipeline: make_pipeline(
+                "BeyondFogUpsample", "fog_vertex", "fog_upsample", &upsample_layout, over,
+            ),
+            dust_pipeline: make_pipeline(
+                "BeyondLightParticles", "dust_vertex", "dust_fragment", &pipeline_layout, over,
+            ),
             layout,
             group,
             noise,
@@ -257,9 +277,25 @@ impl Fog {
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         view_group: &wgpu::BindGroup,
+        half_target: Option<(&wgpu::TextureView, &wgpu::BindGroup)>,
     ) {
-        let mut pass = self.composite_pass(encoder, target, view_group, "BeyondFogComposite");
-        pass.set_pipeline(&self.pipeline);
+        if let Some((half, _)) = half_target {
+            let mut pass = self.begin_pass(
+                encoder, half, view_group, "BeyondHalfFog",
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
+            pass.set_pipeline(&self.half_pipeline);
+            pass.draw(0..3, 0..1);
+        }
+        let mut pass = self.begin_pass(
+            encoder, target, view_group, "BeyondFogComposite", wgpu::LoadOp::Load,
+        );
+        if let Some((_, samples)) = half_target {
+            pass.set_pipeline(&self.upsample_pipeline);
+            pass.set_bind_group(2, samples, &[]);
+        } else {
+            pass.set_pipeline(&self.pipeline);
+        }
         pass.draw(0..3, 0..1);
     }
 
@@ -270,17 +306,20 @@ impl Fog {
         view_group: &wgpu::BindGroup,
         count: u32,
     ) {
-        let mut pass = self.composite_pass(encoder, target, view_group, "BeyondDustComposite");
+        let mut pass = self.begin_pass(
+            encoder, target, view_group, "BeyondDustComposite", wgpu::LoadOp::Load,
+        );
         pass.set_pipeline(&self.dust_pipeline);
         pass.draw(0..3, 0..count);
     }
 
-    fn composite_pass<'a>(
+    fn begin_pass<'a>(
         &self,
         encoder: &'a mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         view_group: &wgpu::BindGroup,
         label: &'static str,
+        load: wgpu::LoadOp<wgpu::Color>,
     ) -> wgpu::RenderPass<'a> {
         // Depth is sampled only after the terrain pass has released its attachment.
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -290,7 +329,7 @@ impl Fog {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
