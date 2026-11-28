@@ -278,9 +278,9 @@ impl ExperimentApp {
         self.scene.fast_area_shadows = values[18] > 0.5;
         let detail_enabled = values[19] > 0.5;
         self.scene.height_detail = [
-            if detail_enabled { values[20].clamp(0.0, 0.12) } else { 0.0 },
-            values[21].clamp(1.0, 10.0),
-            if detail_enabled { values[27].clamp(0.0, 1.5) } else { 0.0 },
+            if detail_enabled { values[20].clamp(0.0, 0.25) } else { 0.0 },
+            values[21].clamp(0.5, 6.0),
+            if detail_enabled { values[27].clamp(0.0, 2.0) } else { 0.0 },
             0.0,
         ];
         self.scene.fog_enabled = values[22] > 0.5;
@@ -374,6 +374,24 @@ impl ExperimentApp {
         let map = EnvironmentMap::from_radiance_hdr(bytes)
             .map_err(|error| js_error(error.to_string()))?;
         Ok(self.scene.set_environment(&self.device, &map).to_vec())
+    }
+
+    #[wasm_bindgen(js_name = setDetailMap)]
+    pub fn set_detail_map(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), JsValue> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| js_error("Invalid detail map dimensions"))?;
+        if width == 0 || height == 0 || rgba.len() != expected {
+            return Err(js_error("Invalid detail map buffer"));
+        }
+        self.scene.set_detail_map(&self.device, width, height, rgba);
+        Ok(())
     }
 
     #[wasm_bindgen(js_name = setPaused)]

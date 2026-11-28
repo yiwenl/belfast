@@ -16,8 +16,8 @@ const fullControls = document.querySelector<HTMLElement>("#controls")!;
 const url = new URL(location.href);
 const requestedSteps = Number(url.searchParams.get("steps") ?? 2400);
 const cameraDefaults = {
-  yaw: -20.035619735717773,
-  pitch: 4.478470802307129,
+  yaw: -24.475147247314453,
+  pitch: 4.262268543243408,
   distance: 28,
   fov: 42,
   orthoBound: 5.9066667556762695,
@@ -53,25 +53,25 @@ const values = {
   lightYaw: -74,
   lightPitch: 17,
   roughness: 1,
-  envGain: 1.05,
+  envGain: 1.3,
   metallic: 0,
   shadows: false,
   meshColor: "#999999",
   detailHeight: true,
-  heightIntensity: 0.039,
-  heightUvScale: 3.3,
-  microDetail: 0.35,
+  heightIntensity: 0.098,
+  heightUvScale: 0.85,
+  microDetail: 0.81,
   windowX: 0,
   windowY: 1.5,
   windowZ: 0,
-  windowWidth: 5.25,
+  windowWidth: 5.5,
   windowHeight: 3.5,
   areaIntensity: 8.3,
   areaShadows: true,
   fastAreaShadows: true,
   fog: true,
   fogHalfResolution: true,
-  fogIntensity: 0.023,
+  fogIntensity: 0.066,
   fogSpeed: 0.019,
   fogFrequency: 2.05,
   fogSpread: 15,
@@ -112,7 +112,7 @@ const dust = {
   spread: 1.35,
 };
 const post = {
-  ao: true,
+  ao: false,
   aoIntensity: 0.6,
   aoRadius: 0.35,
   aoBias: 0.015,
@@ -121,13 +121,13 @@ const post = {
   focus: 28,
   aperture: 0.025,
   maxBlur: 12,
-  bloom: true,
+  bloom: false,
   bloomIntensity: 0.08,
   bloomRadius: 0.7,
   bloomThreshold: 0.65,
   grain: true,
-  grainIntensity: 0.085,
-  grainSize: 1.5,
+  grainIntensity: 0.12,
+  grainSize: 1,
 };
 const kineticInput = bindKineticWindow(
   kinetic,
@@ -535,15 +535,15 @@ function createPane() {
     .addBinding(values, "heightIntensity", {
       label: "Height crags",
       min: 0,
-      max: 0.12,
+      max: 0.25,
       step: 0.002,
     })
     .on("change", applyView);
   heightDetail
-    .addBinding(values, "heightUvScale", { label: "UV scale", min: 1, max: 10, step: 0.1 })
+    .addBinding(values, "heightUvScale", { label: "UV scale", min: 0.5, max: 6, step: 0.05 })
     .on("change", applyView);
   heightDetail
-    .addBinding(values, "microDetail", { label: "Micro detail", min: 0, max: 1.5, step: 0.02 })
+    .addBinding(values, "microDetail", { label: "Micro detail", min: 0, max: 2, step: 0.02 })
     .on("change", applyView);
 
   const lighting = pane.addFolder({ title: "Material & HDR", expanded: false });
@@ -664,6 +664,31 @@ async function start() {
     applyPost();
     applyDust();
     message("Loading environment…");
+    const detailPromise = (async () => {
+      const res = await fetch(`${import.meta.env.BASE_URL}terrain_detail_4k.png`, {
+        signal: listeners.signal,
+      });
+      if (!res.ok) throw new Error(`Detail map failed to load (${res.status})`);
+      const bitmap = await createImageBitmap(await res.blob(), { colorSpaceConversion: "none" });
+      try {
+        if (disposed) return;
+        const off = document.createElement("canvas");
+        off.width = bitmap.width;
+        off.height = bitmap.height;
+        const ctx = off.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("2D context unavailable for detail map");
+        ctx.drawImage(bitmap, 0, 0);
+        const image = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        if (disposed) return;
+        created.setDetailMap(
+          bitmap.width,
+          bitmap.height,
+          new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
+        );
+      } finally {
+        bitmap.close();
+      }
+    })();
     const response = await fetch(`${import.meta.env.BASE_URL}ludwikowice_farmland_2k.hdr`, {
       signal: listeners.signal,
     });
@@ -672,6 +697,9 @@ async function start() {
     if (disposed) return;
     created.setEnvironment(new Uint8Array(environment));
     applyView();
+    void detailPromise.catch((error) => {
+      if (!disposed) fail(error);
+    });
     let frames = 0;
     let lastMeter = performance.now();
     function frame(now: number) {

@@ -1,6 +1,6 @@
 // fxhash base58 decoding and sfc32 adapted from fxhash-projects/_templateAlfrid/src/hash.js.
 const alphabet = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
-export const DEFAULT_HASH = "ooLT9ffAjkgzX26XDcxW38S9Q8nxjFEUatfVnL7LW7mu3qYeC9w";
+export const DEFAULT_HASH = "ooCfqc7iimPsDk8a44cixVfZzV8ium5dUQPFjZQn6GpR6dVs3Xq";
 
 export function seededRandom(hash: string) {
   let words: number[];

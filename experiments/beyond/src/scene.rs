@@ -62,6 +62,8 @@ pub struct Scene {
     env_irradiance: wgpu::Texture,
     env_specular: wgpu::Texture,
     env_sampler: wgpu::Sampler,
+    detail_map: wgpu::Texture,
+    detail_sampler: wgpu::Sampler,
     sun_direction: [f32; 3],
     sun_color: [f32; 4],
     sim_group: BindGroup,
@@ -235,6 +237,124 @@ fn rgba16_texture(
     );
     texture
 }
+fn rgba8_mip_texture(
+    device: &Device,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    label: &str,
+) -> wgpu::Texture {
+    let mip_level_count = width.max(height).ilog2() + 1;
+    let texture = device.gpu().create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut w = width;
+    let mut h = height;
+    let mut current = rgba.to_vec();
+    for level in 0..mip_level_count {
+        let unpadded = (w * 4) as usize;
+        let row_bytes = unpadded.div_ceil(256) * 256;
+        let upload: std::borrow::Cow<'_, [u8]> = if row_bytes == unpadded {
+            std::borrow::Cow::Borrowed(&current)
+        } else {
+            let mut padded = vec![0u8; row_bytes * h as usize];
+            for y in 0..h as usize {
+                padded[y * row_bytes..y * row_bytes + unpadded]
+                    .copy_from_slice(&current[y * unpadded..(y + 1) * unpadded]);
+            }
+            std::borrow::Cow::Owned(padded)
+        };
+        device.queue().write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &upload,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes as u32),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        if level + 1 == mip_level_count {
+            break;
+        }
+        let nw = (w / 2).max(1);
+        let nh = (h / 2).max(1);
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            let sy0 = (y * 2).min(h - 1);
+            let sy1 = (sy0 + 1).min(h - 1);
+            for x in 0..nw {
+                let sx0 = (x * 2).min(w - 1);
+                let sx1 = (sx0 + 1).min(w - 1);
+                let i00 = ((sy0 * w + sx0) * 4) as usize;
+                let i10 = ((sy0 * w + sx1) * 4) as usize;
+                let i01 = ((sy1 * w + sx0) * 4) as usize;
+                let i11 = ((sy1 * w + sx1) * 4) as usize;
+                let dst = ((y * nw + x) * 4) as usize;
+                for c in 0..4 {
+                    let sum = u32::from(current[i00 + c])
+                        + u32::from(current[i10 + c])
+                        + u32::from(current[i01 + c])
+                        + u32::from(current[i11 + c]);
+                    next[dst + c] = ((sum + 2) >> 2) as u8;
+                }
+            }
+        }
+        current = next;
+        w = nw;
+        h = nh;
+    }
+    texture
+}
+fn height_bind_group(
+    device: &Device,
+    compute: &Compute,
+    uniform: &Buffer,
+    terrain: &Buffer,
+    display_terrain: &Buffer,
+    detail_map: &wgpu::Texture,
+    detail_sampler: &wgpu::Sampler,
+) -> BindGroup {
+    let detail_view = detail_map.create_view(&wgpu::TextureViewDescriptor::default());
+    BindGroup::create(
+        device,
+        &compute.get_bind_group_layout(0),
+        &[
+            resource(0, uniform),
+            resource(1, terrain),
+            resource(2, display_terrain),
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&detail_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(detail_sampler),
+            },
+        ],
+        "MountainHeightDetailGroup",
+    )
+}
 fn view_bind_group(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
@@ -243,9 +363,12 @@ fn view_bind_group(
     irradiance: &wgpu::Texture,
     specular: &wgpu::Texture,
     sampler: &wgpu::Sampler,
+    detail_map: &wgpu::Texture,
+    detail_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let irradiance_view = irradiance.create_view(&wgpu::TextureViewDescriptor::default());
     let specular_view = specular.create_view(&wgpu::TextureViewDescriptor::default());
+    let detail_view = detail_map.create_view(&wgpu::TextureViewDescriptor::default());
     device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("MountainViewGroup"),
         layout,
@@ -263,6 +386,14 @@ fn view_bind_group(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&detail_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(detail_sampler),
             },
         ],
     })
@@ -360,8 +491,8 @@ impl Scene {
         })?;
         control.set_min_pitch(0.0);
         control.set_yaw_limits(-75.0_f32.to_radians(), 75.0_f32.to_radians());
-        control.snap_yaw((-20.035_62_f32).to_radians());
-        control.snap_pitch(4.478_471_f32.to_radians());
+        control.snap_yaw((-24.475_147_f32).to_radians());
+        control.snap_pitch(4.262_268_5_f32.to_radians());
         Ok(control)
     }
 
@@ -494,15 +625,25 @@ impl Scene {
             ),
             ComputeOptions::new("MountainHeightDetail"),
         );
-        let height_group = BindGroup::create(
+        let detail_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("MountainDetailSampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        // Neutral placeholder until the 4K terrain detail map loads asynchronously.
+        let detail_map = rgba8_mip_texture(device, 1, 1, &[128, 128, 128, 255], "MountainDetailMap");
+        let height_group = height_bind_group(
             device,
-            &height_compute.get_bind_group_layout(0),
-            &[
-                resource(0, &view_uniform),
-                resource(1, &terrain),
-                resource(2, &display_terrain),
-            ],
-            "MountainHeightDetailGroup",
+            &height_compute,
+            &view_uniform,
+            &terrain,
+            &display_terrain,
+            &detail_map,
+            &detail_sampler,
         );
         let view_layout = device
             .gpu()
@@ -522,6 +663,8 @@ impl Scene {
                     texture_entry(2),
                     texture_entry(3),
                     sampler_entry(4),
+                    texture_entry(5),
+                    sampler_entry(6),
                 ],
             });
         let env_sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
@@ -543,6 +686,8 @@ impl Scene {
             &env_irradiance,
             &env_specular,
             &env_sampler,
+            &detail_map,
+            &detail_sampler,
         );
         let msaa_depth = depth_view(device, 2, 1, MSAA_SAMPLES);
         let msaa_color = msaa_color(device, 2, 1);
@@ -738,6 +883,8 @@ impl Scene {
             env_irradiance,
             env_specular,
             env_sampler,
+            detail_map,
+            detail_sampler,
             sun_direction: [0.0, 1.0, 0.0],
             sun_color: [1.0, 1.0, 1.0, 0.0],
             sim_group,
@@ -776,18 +923,18 @@ impl Scene {
             light_yaw: -74.0,
             light_pitch: 17.0,
             roughness: 1.0,
-            env_gain: 1.05,
+            env_gain: 1.3,
             metallic: 0.0,
             mesh_color: [0.6, 0.6, 0.6, 1.0],
             shadows: false,
-            window: Window::rectangle(0.0, 1.5, 0.0, 5.25, 3.5),
+            window: Window::rectangle(0.0, 1.5, 0.0, 5.5, 3.5),
             area_intensity: 8.3,
             area_shadows: true,
             fast_area_shadows: true,
-            height_detail: [0.039, 3.3, 0.35, 0.0],
+            height_detail: [0.098, 0.85, 0.81, 0.0],
             fog_enabled: true,
             fog_half_resolution: true,
-            fog_intensity: 0.023,
+            fog_intensity: 0.066,
             fog_speed: 0.019,
             fog_frequency: 2.05,
             fog_spread_degrees: 15.0,
@@ -848,6 +995,8 @@ impl Scene {
             &self.env_irradiance,
             &self.env_specular,
             &self.env_sampler,
+            &self.detail_map,
+            &self.detail_sampler,
         );
         self.sun_direction = map.sun_direction;
         self.sun_color = [map.sun_color[0], map.sun_color[1], map.sun_color[2], 1.0];
@@ -855,6 +1004,30 @@ impl Scene {
         self.light_yaw = yaw;
         self.light_pitch = pitch.clamp(5.0, 85.0);
         [self.light_yaw, self.light_pitch]
+    }
+    pub fn set_detail_map(&mut self, device: &Device, width: u32, height: u32, rgba: &[u8]) {
+        self.detail_map = rgba8_mip_texture(device, width, height, rgba, "MountainDetailMap");
+        self.height_group = height_bind_group(
+            device,
+            &self.height_compute,
+            &self.view_uniform,
+            &self.terrain,
+            &self.display_terrain,
+            &self.detail_map,
+            &self.detail_sampler,
+        );
+        self.view_group = view_bind_group(
+            device,
+            &self.view_layout,
+            &self.view_uniform,
+            &self.display_terrain,
+            &self.env_irradiance,
+            &self.env_specular,
+            &self.env_sampler,
+            &self.detail_map,
+            &self.detail_sampler,
+        );
+        self.last_height_detail = None;
     }
     pub fn advance(&mut self, steps: u32) {
         self.single_steps = self.single_steps.saturating_add(steps.min(256));

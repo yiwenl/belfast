@@ -28,7 +28,7 @@ pub struct PostSettings {
 impl Default for PostSettings {
     fn default() -> Self {
         Self {
-            ao_enabled: true,
+            ao_enabled: false,
             ao_intensity: 0.6,
             ao_radius: 0.35,
             ao_bias: 0.015,
@@ -37,13 +37,13 @@ impl Default for PostSettings {
             focus: 28.0,
             aperture: 0.025,
             max_blur: 12.0,
-            bloom_enabled: true,
+            bloom_enabled: false,
             bloom_intensity: 0.08,
             bloom_radius: 0.7,
             bloom_threshold: 0.65,
             grain_enabled: true,
-            grain_intensity: 0.085,
-            grain_size: 1.5,
+            grain_intensity: 0.12,
+            grain_size: 1.0,
         }
     }
 }
