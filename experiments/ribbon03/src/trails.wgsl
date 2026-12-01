@@ -32,11 +32,9 @@ fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v * inverseSqrt(max(dot(v, v), 1e-12)), dot(v,v) > 1e-12);
 }
 fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
-    let segment = vertex / 18u;
-    let side = (vertex / 6u) % 3u;
-    let corner = vertex % 6u;
-    let next_node = select(0u, 1u, corner == 1u || corner == 2u || corner == 4u);
-    let next_side = select(0u, 1u, corner == 2u || corner == 4u || corner == 5u);
+    let segment = vertex / 8u;
+    let next_node = (vertex % 8u) / 4u;
+    let side = vertex % 4u;
     let a = node(particle, segment);
     let b = node(particle, segment + 1u);
     let c = node(particle, segment + 2u);
@@ -45,7 +43,7 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     let helper = select(vec3<f32>(0.,1.,0.), vec3<f32>(1.,0.,0.), abs(tangent.y) > 0.92);
     let normal = safe_normalize(cross(tangent, helper), vec3<f32>(0.,0.,1.));
     let binormal = cross(normal, tangent);
-    let angle = f32(side + next_side) * 2.0943951;
+    let angle = f32(side) * 2.0943951;
     let ring_normal = normal * cos(angle) + binormal * sin(angle);
     let world = current + ring_normal * seeds[particle].pos_size.w * scene.trail.x;
     var out: Vertex;

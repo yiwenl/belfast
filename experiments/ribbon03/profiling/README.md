@@ -23,9 +23,11 @@ These preserve particle count, trail length, render resolution, and all enabled 
 
 ## Results
 
-| Round | Candidate                                             | Average FPS | Change vs retained baseline | Decision         | Commit       |
-| ----- | ----------------------------------------------------- | ----------: | --------------------------: | ---------------- | ------------ |
-| 0     | Original implementation, two runs (49.6893 / 49.5194) |     49.6042 |                           — | Initial baseline | Setup commit |
+| Round | Candidate                                             | Average FPS | Change vs retained baseline | Decision         | Commit    |
+| ----- | ----------------------------------------------------- | ----------: | --------------------------: | ---------------- | --------- |
+| 0     | Original implementation, two runs (49.6893 / 49.5194) |     49.6042 |                           — | Initial baseline | `41f6760` |
+
+| 1 | Indexed trail vertices | 84.1381 | +34.5339 | KEEP | — |
 
 ## References
 

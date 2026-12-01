@@ -31,6 +31,7 @@ pub struct Scene {
     vortex_debug: VortexDebug,
     pub show_vortex: bool,
     uniform: Buffer,
+    trail_indices: Buffer,
     camera_group: wgpu::BindGroup,
     history_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
@@ -143,6 +144,22 @@ impl Scene {
     pub fn new(device: &Device) -> Result<Self, String> {
         let simulation = Simulation::new(device)?;
         let post = PostProcess::new(device, 1, 1);
+        let mut indices = Vec::with_capacity(((HISTORY_LENGTH - 2) * 18) as usize);
+        for segment in 0..HISTORY_LENGTH - 2 {
+            let base = (segment * 8) as u16;
+            for side in 0..3u16 {
+                indices.extend_from_slice(&[
+                    base + side,
+                    base + 4 + side,
+                    base + 5 + side,
+                    base + side,
+                    base + 5 + side,
+                    base + 1 + side,
+                ]);
+            }
+        }
+        let trail_indices =
+            Buffer::from_data(device, &indices, BufferUsage::index(), "RibbonTrailIndices");
         let uniform = Buffer::create(
             device,
             std::mem::size_of::<SceneUniform>() as u64,
@@ -320,6 +337,7 @@ impl Scene {
             vortex_debug,
             show_vortex: false,
             uniform,
+            trail_indices,
             camera_group,
             history_group,
             shadow_group,
@@ -429,8 +447,13 @@ impl Scene {
             pass.set_pipeline(&self.shadow);
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(1, &self.history_group, &[]);
-            pass.draw(
+            pass.set_index_buffer(
+                self.trail_indices.gpu().slice(..),
+                wgpu::IndexFormat::Uint16,
+            );
+            pass.draw_indexed(
                 0..(self.trail_length - 2) * 18,
+                0,
                 0..self.simulation.particle_count(),
             );
         }
@@ -470,8 +493,13 @@ impl Scene {
             pass.set_pipeline(&self.floor);
             pass.draw(0..6, 0..1);
             pass.set_pipeline(&self.trails);
-            pass.draw(
+            pass.set_index_buffer(
+                self.trail_indices.gpu().slice(..),
+                wgpu::IndexFormat::Uint16,
+            );
+            pass.draw_indexed(
                 0..(self.trail_length - 2) * 18,
+                0,
                 0..self.simulation.particle_count(),
             );
         }
