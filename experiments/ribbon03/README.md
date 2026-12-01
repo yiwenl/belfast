@@ -1,0 +1,69 @@
+# Ribbon 03
+
+Ribbon 02's particle trails rebuilt with Belfast's `filament` compute API. Particles spawn on the XZ plane, spiral upward, and leave three-sided tube trails. The render pipeline includes PCF shadows, screen-space ambient occlusion (SSAO), and depth of field (DOF).
+
+## Run
+
+Requires Rust with the `wasm32-unknown-unknown` target, `wasm-pack`, Node, pnpm, and a WebGPU-capable browser on localhost or HTTPS.
+
+```sh
+pnpm install
+pnpm --dir experiments/ribbon03 dev
+```
+
+Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
+
+The Tweakpane panel updates the running scene immediately:
+
+- **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
+- **Trail:** newest visible history samples (3–600, default 300), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
+- **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur. Auto focus follows the orbital camera target; turn it off to edit focus distance.
+- **SSAO:** enable, intensity, radius, bias, and power.
+
+Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
+
+The dev server watches Rust/WGSL in this experiment and `crates/belfast/src`, rebuilds release Wasm, and reloads after successful builds. TypeScript and CSS use Vite hot reload. Restart after Cargo manifest changes.
+
+```sh
+pnpm --dir experiments/ribbon03 build
+pnpm --dir experiments/ribbon03 preview
+pnpm --dir experiments/ribbon03 test
+cargo test -p belfast-experiment-ribbon03
+cargo test -p belfast-experiment-ribbon03 -- --include-ignored --test-threads=1
+```
+
+`build` produces a static site in `dist/`; `preview` serves it on port 4184. The ignored GPU tests need a native GPU adapter and check simulation, respawn boundaries, rendering, pixel readback, and resize under WebGPU validation.
+
+For HTTPS preview on another computer on the same network:
+
+```sh
+LAN_HOST=192.168.1.176 pnpm --dir experiments/ribbon03 preview:lan
+```
+
+Replace the IP with the development computer's address and open `https://192.168.1.176:5185`. Vite uses a local self-signed development certificate; the receiving browser must trust the certificate and support WebGPU. Rebuild and refresh after changes.
+
+## Anatomy
+
+| File                             | Responsibility                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------- |
+| `src/scene.rs`                   | Orbital camera, filament trails, lighting, shadow map, and render orchestration. |
+| `src/simulation.rs`              | GPU particle state, XZ spawning, and rising vortex simulation.                   |
+| `src/post.rs`                    | SSAO and depth-of-field passes with size-dependent targets.                      |
+| `src/browser.rs`                 | Canvas surface, resize, frame timing, and Wasm API.                              |
+| `web/main.ts`                    | Startup, frame scheduling, error display, and cleanup.                           |
+| `web/controls.ts`                | Live filament, trail, DOF, and SSAO controls.                                    |
+| `web/input.ts`                   | Pointer and wheel forwarding in CSS pixels.                                      |
+| `src/input.rs`, `web/kinetic.ts` | Retained optional skeleton input; no camera or tracker starts automatically.     |
+| `tests/gpu.rs`                   | Native rendering and resize validation.                                          |
+
+Rust owns the particle buffers, camera, and render passes. JavaScript forwards input and frame timestamps without reading particle data back to the CPU. `pkg/` and `dist/` are generated outputs.
+
+## Simulation and appearance
+
+The default uses 3,136 particles and displays 300 history samples per particle by default (600 stored), rendered as three-sided tubes with 298 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
+
+The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette. The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
+
+Enable **Filament → Debug vortex** to overlay the actual moving vortex rings in different colors. The overlay is drawn after post-processing so the rings stay legible through the particles and depth of field.
+
+**Flow speed ×** scales the filament velocity followed by particle heads and old trail nodes, while the vortex rings retain their own simulation timing. It adds no constant upward motion. Higher lengths increase drawing cost; longer histories also need time to fill after loading.

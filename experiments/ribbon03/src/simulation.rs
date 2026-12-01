@@ -1,0 +1,464 @@
+use belfast::{
+    filament::{FilamentSettings, FilamentSimulation, WGSL_FILAMENT},
+    BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device,
+};
+
+pub const PARTICLE_COUNT: u32 = 56 * 56;
+pub const HISTORY_LENGTH: u32 = 600;
+const FIELD_SIZE: [u32; 3] = [40, 64, 40];
+
+pub fn default_filament_settings() -> FilamentSettings {
+    FilamentSettings {
+        origin: [0.0, 0.1, 0.0],
+        ring_radius: 1.65,
+        core_radius: 0.24,
+        updraft: 0.32,
+        xz_drift: 0.14,
+        strength: 1.9,
+        circulation: 0.1,
+        lifetime: 18.0,
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Particle {
+    pub pos_size: [f32; 4],
+    pub velocity: [f32; 4],
+    pub color: [f32; 4],
+}
+
+pub fn seed_particles() -> Vec<Particle> {
+    (0..PARTICLE_COUNT)
+        .map(|index| {
+            let seed = index.wrapping_mul(31).wrapping_add(17);
+            let radius = 2.4 * random01(seed).sqrt();
+            let angle = std::f32::consts::TAU * random01(seed + 1);
+            let shade = random01(seed + 3) * 0.08;
+            Particle {
+                pos_size: [
+                    radius * angle.cos(),
+                    0.0,
+                    radius * angle.sin(),
+                    0.005 + random01(seed + 2) * 0.015,
+                ],
+                velocity: [0.0; 4],
+                color: [0.84 + shade, 0.78 + shade, 0.67 + shade, 1.0],
+            }
+        })
+        .collect()
+}
+
+fn random01(mut value: u32) -> f32 {
+    value = (value ^ (value >> 16)).wrapping_mul(0x7feb352d);
+    value = (value ^ (value >> 15)).wrapping_mul(0x846ca68b);
+    value ^= value >> 16;
+    (value >> 8) as f32 / 16_777_216.0
+}
+
+fn seed_history(particles: &[Particle]) -> Vec<[f32; 4]> {
+    particles
+        .iter()
+        .flat_map(|p| {
+            std::iter::repeat_n(
+                [p.pos_size[0], p.pos_size[1], p.pos_size[2], p.velocity[3]],
+                HISTORY_LENGTH as usize,
+            )
+        })
+        .collect()
+}
+
+fn next_slot(slot: u32) -> u32 {
+    (slot + 1) % HISTORY_LENGTH
+}
+
+fn shader_source() -> String {
+    format!(
+        "const FIELD_SIZE: vec3<u32> = vec3<u32>({}u, {}u, {}u);\n{WGSL_FILAMENT}\n{}",
+        FIELD_SIZE[0],
+        FIELD_SIZE[1],
+        FIELD_SIZE[2],
+        include_str!("simulation.wgsl")
+    )
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    step: [f32; 4],
+    counts: [u32; 4],
+}
+
+pub struct Simulation {
+    states: [Buffer; 2],
+    history: Buffer,
+    params: Buffer,
+    filaments: FilamentSimulation,
+    field_step: Compute,
+    field_binding: BindGroup,
+    particle_step: Compute,
+    particle_bindings: [BindGroup; 2],
+    history_step: Compute,
+    history_bindings: [BindGroup; 2],
+    current: usize,
+    write_slot: u32,
+    time: f32,
+    speed: f32,
+}
+
+impl Simulation {
+    pub fn new(device: &Device) -> Result<Self, String> {
+        let limits = device.gpu().limits();
+        let history_bytes = u64::from(PARTICLE_COUNT * HISTORY_LENGTH) * 16;
+        if history_bytes > limits.max_storage_buffer_binding_size
+            || history_bytes > limits.max_buffer_size
+            || (PARTICLE_COUNT * HISTORY_LENGTH).div_ceil(64)
+                > limits.max_compute_workgroups_per_dimension
+        {
+            return Err("Ribbon history exceeds GPU storage or dispatch limits".into());
+        }
+        let particles = seed_particles();
+        let storage = BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC;
+        let states = std::array::from_fn(|_| {
+            Buffer::from_data(device, &particles, storage, "RibbonParticles")
+        });
+        let history =
+            Buffer::from_data(device, &seed_history(&particles), storage, "RibbonHistory");
+        let params = Buffer::create(device, 32, BufferUsage::uniform(), "RibbonSimulationParams");
+        let field = Buffer::create(
+            device,
+            u64::from(FIELD_SIZE.iter().product::<u32>()) * 16,
+            BufferUsage::storage(),
+            "RibbonVelocityField",
+        );
+        let filaments = FilamentSimulation::new(device, 6, 12, default_filament_settings())?;
+        let source = shader_source();
+        let pipeline = |label, entry_point| {
+            Compute::new(
+                device,
+                &source,
+                ComputeOptions {
+                    label,
+                    layout: None,
+                    entry_point,
+                },
+            )
+        };
+        let field_step = pipeline("RibbonField", "sample_field");
+        let particle_step = pipeline("RibbonParticles", "update_particles");
+        let history_step = pipeline("RibbonHistory", "update_history");
+        fn entry(binding: u32, buffer: &Buffer) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.gpu().as_entire_binding(),
+            }
+        }
+        let field_binding = BindGroup::create(
+            device,
+            &field_step.get_bind_group_layout(0),
+            &[
+                entry(1, filaments.params()),
+                entry(2, filaments.field()),
+                entry(3, &field),
+            ],
+            "RibbonFieldBinding",
+        );
+        let particle_bindings = std::array::from_fn(|i| {
+            BindGroup::create(
+                device,
+                &particle_step.get_bind_group_layout(0),
+                &[
+                    entry(0, &params),
+                    entry(1, filaments.params()),
+                    entry(2, filaments.field()),
+                    entry(3, &field),
+                    entry(4, &states[i]),
+                    entry(5, &states[1 - i]),
+                ],
+                "RibbonParticleBinding",
+            )
+        });
+        let history_bindings = std::array::from_fn(|i| {
+            BindGroup::create(
+                device,
+                &history_step.get_bind_group_layout(0),
+                &[
+                    entry(0, &params),
+                    entry(1, filaments.params()),
+                    entry(2, filaments.field()),
+                    entry(3, &field),
+                    entry(5, &states[i]),
+                    entry(6, &history),
+                ],
+                "RibbonHistoryBinding",
+            )
+        });
+        Ok(Self {
+            states,
+            history,
+            params,
+            filaments,
+            field_step,
+            field_binding,
+            particle_step,
+            particle_bindings,
+            history_step,
+            history_bindings,
+            current: 0,
+            write_slot: 0,
+            time: 0.0,
+            speed: 3.0,
+        })
+    }
+
+    pub fn set_speed(&mut self, speed: f32) -> Result<(), String> {
+        if !(0.25..=8.0).contains(&speed) {
+            return Err("Particle speed must be between 0.25 and 8".into());
+        }
+        self.speed = speed;
+        Ok(())
+    }
+
+    pub fn filaments(&self) -> &FilamentSimulation {
+        &self.filaments
+    }
+
+    pub fn set_filament_settings(&mut self, settings: FilamentSettings) -> Result<(), String> {
+        self.filaments.set_settings(settings)
+    }
+
+    pub fn step(
+        &mut self,
+        device: &Device,
+        encoder: &mut wgpu::CommandEncoder,
+        dt: f32,
+    ) -> Result<(), String> {
+        if !dt.is_finite() || dt < 0.0 {
+            return Err("Ribbon step needs finite nonnegative elapsed time".into());
+        }
+        if !self.history.device().is_same(device) {
+            return Err("Ribbon simulation device mismatch".into());
+        }
+        let dt = dt.min(1.0 / 30.0);
+        if dt == 0.0 {
+            return Ok(());
+        }
+        let slot = next_slot(self.write_slot);
+        // Encoder-ordered uploads preserve parameters when several steps share one submission.
+        let upload = Buffer::from_data(
+            device,
+            &[Params {
+                step: [dt, self.time, self.speed, 0.0],
+                counts: [PARTICLE_COUNT, HISTORY_LENGTH, slot, 0],
+            }],
+            wgpu::BufferUsages::COPY_SRC,
+            "RibbonStepUpload",
+        );
+        encoder.copy_buffer_to_buffer(upload.gpu(), 0, self.params.gpu(), 0, 32);
+        self.filaments.step(device, encoder, dt)?;
+        self.field_step.run(
+            encoder,
+            Some(&self.field_binding),
+            [FIELD_SIZE.iter().product::<u32>().div_ceil(64), 1, 1],
+            Some("RibbonSampleField"),
+        );
+        self.particle_step.run(
+            encoder,
+            Some(&self.particle_bindings[self.current]),
+            [PARTICLE_COUNT.div_ceil(64), 1, 1],
+            Some("RibbonParticleUpdate"),
+        );
+        self.current = 1 - self.current;
+        self.history_step.run(
+            encoder,
+            Some(&self.history_bindings[self.current]),
+            [(PARTICLE_COUNT * HISTORY_LENGTH).div_ceil(64), 1, 1],
+            Some("RibbonHistoryAdvection"),
+        );
+        self.write_slot = slot;
+        self.time += dt;
+        Ok(())
+    }
+
+    /// Particle-major history; XYZ is position, W is the particle generation.
+    pub fn history(&self) -> &Buffer {
+        &self.history
+    }
+
+    /// Latest particle output; velocity.w is its integer generation encoded as f32.
+    pub fn particles(&self) -> &Buffer {
+        &self.states[self.current]
+    }
+
+    /// Newest history slot, including the step most recently encoded.
+    pub fn write_slot(&self) -> u32 {
+        self.write_slot
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeds_fill_the_xz_disk_with_finite_small_particles() {
+        let particles = seed_particles();
+        assert_eq!(particles.len(), PARTICLE_COUNT as usize);
+        assert_eq!(std::mem::size_of::<Particle>(), 48);
+        let mut outer = 0;
+        for p in &particles {
+            assert_eq!(p.pos_size[1], 0.0);
+            let radius = p.pos_size[0].hypot(p.pos_size[2]);
+            assert!(radius <= 2.4);
+            outer += usize::from(radius > 1.2);
+            assert!((0.005..=0.02).contains(&p.pos_size[3]));
+            assert!(p
+                .pos_size
+                .iter()
+                .chain(&p.velocity)
+                .chain(&p.color)
+                .all(|v| v.is_finite()));
+            assert_eq!(p.velocity[3], 0.0);
+        }
+        assert!(outer > particles.len() / 2);
+    }
+
+    #[test]
+    fn history_starts_at_each_head_and_cursor_wraps() {
+        let particles = seed_particles();
+        let history = seed_history(&particles);
+        assert_eq!(history.len(), (PARTICLE_COUNT * HISTORY_LENGTH) as usize);
+        for (index, p) in particles.iter().enumerate() {
+            for slot in 0..HISTORY_LENGTH as usize {
+                assert_eq!(
+                    history[index * HISTORY_LENGTH as usize + slot],
+                    [p.pos_size[0], 0.0, p.pos_size[2], 0.0]
+                );
+            }
+        }
+        assert_eq!(next_slot(0), 1);
+        assert_eq!(next_slot(HISTORY_LENGTH - 1), 0);
+    }
+
+    #[test]
+    fn simulation_shader_validates_all_compute_entries() {
+        let source = shader_source();
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap();
+        assert_eq!(module.entry_points.len(), 3);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn read_buffer<T: bytemuck::Pod>(device: &Device, source: &Buffer) -> Vec<T> {
+        let staging = device.gpu().create_buffer(&wgpu::BufferDescriptor {
+            label: Some("RibbonTestReadback"),
+            size: source.size(),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.gpu().create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(source.gpu(), 0, &staging, 0, source.size());
+        device.queue().submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        staging
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+        device
+            .gpu()
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        rx.recv().unwrap().unwrap();
+        let mapped = staging.slice(..).get_mapped_range().unwrap();
+        bytemuck::cast_slice(&mapped).to_vec()
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[ignore = "requires a native GPU adapter"]
+    fn gpu_advects_full_history_and_marks_respawn_discontinuities() {
+        let device = pollster::block_on(Device::create_headless()).unwrap();
+        let mut simulation = Simulation::new(&device).unwrap();
+        let mut escaped = seed_particles()[0];
+        escaped.pos_size[1] = 8.0;
+        escaped.velocity[3] = 4.0;
+        simulation.states[0].write(&device, &[escaped], 0);
+        let mut encoder = device.gpu().create_command_encoder(&Default::default());
+        assert!(simulation.step(&device, &mut encoder, f32::NAN).is_err());
+        simulation.step(&device, &mut encoder, 1.0 / 60.0).unwrap();
+        device.queue().submit([encoder.finish()]);
+        let first = read_buffer::<Particle>(&device, simulation.particles());
+        let history = read_buffer::<[f32; 4]>(&device, simulation.history());
+        assert_eq!(first[0].pos_size[1], 0.0);
+        assert_eq!(first[0].velocity[3], 5.0);
+        assert_eq!(history[0][3], 0.0);
+        assert_eq!(history[1][3], 5.0);
+        assert_eq!(simulation.write_slot(), 1);
+        assert!(history
+            .iter()
+            .enumerate()
+            .any(|(index, p)| index % HISTORY_LENGTH as usize != 1 && p[1].abs() > 0.00001));
+        let mut encoder = device.gpu().create_command_encoder(&Default::default());
+        for _ in 0..3 {
+            simulation.step(&device, &mut encoder, 1.0 / 60.0).unwrap();
+        }
+        device.queue().submit([encoder.finish()]);
+        let particles = read_buffer::<Particle>(&device, simulation.particles());
+        let history = read_buffer::<[f32; 4]>(&device, simulation.history());
+        assert_eq!(simulation.write_slot(), 4);
+        assert!(particles.iter().filter(|p| p.pos_size[1] > 0.0).count() > particles.len() / 2);
+        for (index, p) in particles.iter().enumerate() {
+            assert!(p.pos_size.iter().chain(&p.velocity).all(|v| v.is_finite()));
+            assert!(p.pos_size[0].hypot(p.pos_size[2]) <= 4.0);
+            assert!((-0.2..=7.0).contains(&p.pos_size[1]));
+            assert_eq!(
+                history[index * HISTORY_LENGTH as usize + 4],
+                [p.pos_size[0], p.pos_size[1], p.pos_size[2], p.velocity[3]]
+            );
+        }
+        assert!(history.iter().flatten().all(|v| v.is_finite()));
+
+        let handles = [
+            std::ptr::from_ref(simulation.states[0].gpu()),
+            std::ptr::from_ref(simulation.states[1].gpu()),
+            std::ptr::from_ref(simulation.history().gpu()),
+        ];
+        simulation
+            .set_filament_settings(FilamentSettings {
+                strength: 0.0,
+                ..default_filament_settings()
+            })
+            .unwrap();
+        assert_eq!(simulation.write_slot(), 4);
+        assert_eq!(
+            handles,
+            [
+                std::ptr::from_ref(simulation.states[0].gpu()),
+                std::ptr::from_ref(simulation.states[1].gpu()),
+                std::ptr::from_ref(simulation.history().gpu()),
+            ]
+        );
+        let mut encoder = device.gpu().create_command_encoder(&Default::default());
+        simulation.step(&device, &mut encoder, 1.0 / 60.0).unwrap();
+        device.queue().submit([encoder.finish()]);
+        let no_flow = read_buffer::<Particle>(&device, simulation.particles());
+        let still_history = read_buffer::<[f32; 4]>(&device, simulation.history());
+        let damping = (-2.4_f32 / 60.0).exp();
+        for axis in 0..3 {
+            let expected = particles[0].velocity[axis] * damping;
+            assert!((no_flow[0].velocity[axis] - expected).abs() < 0.00001);
+        }
+        assert_eq!(no_flow[0].velocity[3], particles[0].velocity[3]);
+        assert_eq!(simulation.write_slot(), 5);
+        for (index, previous) in history.iter().enumerate() {
+            if index % HISTORY_LENGTH as usize != 5 {
+                assert_eq!(&still_history[index], previous);
+            }
+        }
+    }
+}

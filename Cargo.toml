@@ -3,6 +3,7 @@ members = [
   "crates/belfast",
   "crates/belfast-wasm",
   "experiments/template",
+  "experiments/ribbon03",
   "experiments/blocks1",
   "experiments/forest_walk",
   "experiments/particles",

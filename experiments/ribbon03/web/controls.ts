@@ -1,0 +1,135 @@
+import { Pane } from "tweakpane";
+import type { ExperimentApp } from "../pkg/experiment";
+
+export function createControls(app: ExperimentApp, onError: (error: unknown) => void) {
+  const filament = {
+    originX: 0,
+    originY: 0.1,
+    originZ: 0,
+    ringRadius: 1.65,
+    coreRadius: 0.24,
+    updraft: 0.32,
+    xzDrift: 0.14,
+    strength: 1.9,
+    circulation: 0.1,
+    lifetime: 18,
+  };
+  const debug = { vortex: false };
+  const trail = { length: 300, thickness: 1 };
+  const motion = { speed: 3 };
+  const post = {
+    aoEnabled: true,
+    aoIntensity: 1,
+    aoRadius: 0.3,
+    aoBias: 0.006,
+    aoPower: 1.5,
+    dofEnabled: true,
+    autoFocus: true,
+    focus: 28,
+    aperture: 0.022,
+    maxBlur: 8,
+  };
+  const guarded = (update: () => void) => () => {
+    try {
+      update();
+    } catch (error) {
+      onError(error);
+    }
+  };
+  const applyFilament = guarded(() => {
+    app.setFilament(
+      new Float32Array([
+        filament.originX,
+        filament.originY,
+        filament.originZ,
+        filament.ringRadius,
+        filament.coreRadius,
+        filament.updraft,
+        filament.xzDrift,
+        filament.strength,
+        filament.circulation,
+        filament.lifetime,
+      ]),
+    );
+  });
+  const applyTrail = guarded(() => app.setTrail(trail.length, trail.thickness));
+  const applyPost = guarded(() => {
+    app.setPostProcessing(
+      new Float32Array([
+        Number(post.aoEnabled),
+        post.aoIntensity,
+        post.aoRadius,
+        post.aoBias,
+        post.aoPower,
+        Number(post.dofEnabled),
+        Number(post.autoFocus),
+        post.focus,
+        post.aperture,
+        post.maxBlur,
+      ]),
+    );
+  });
+
+  const pane = new Pane({ title: "Ribbon 03", expanded: window.innerWidth > 600 });
+  const filaments = pane.addFolder({ title: "Filament", expanded: false });
+  filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
+    "change",
+    guarded(() => app.setVortexDebug(debug.vortex)),
+  );
+  for (const [key, label, min, max, step] of [
+    ["originX", "Origin X", -2, 2, 0.01],
+    ["originY", "Origin Y", 0, 3, 0.01],
+    ["originZ", "Origin Z", -2, 2, 0.01],
+    ["ringRadius", "Ring radius", 0.1, 3, 0.01],
+    ["coreRadius", "Core radius", 0.02, 1, 0.01],
+    ["updraft", "Updraft", 0, 1, 0.01],
+    ["xzDrift", "XZ drift", 0, 0.5, 0.01],
+    ["strength", "Strength", 0, 5, 0.01],
+    ["circulation", "Circulation", 0, 0.3, 0.001],
+    ["lifetime", "Lifetime (s)", 1, 30, 0.1],
+  ] as const) {
+    filaments.addBinding(filament, key, { label, min, max, step }).on("change", applyFilament);
+  }
+
+  const trails = pane.addFolder({ title: "Trail" });
+  trails
+    .addBinding(trail, "length", { label: "Length (samples)", min: 3, max: 600, step: 1 })
+    .on("change", applyTrail);
+  trails
+    .addBinding(trail, "thickness", { label: "Thickness", min: 0.1, max: 5, step: 0.01 })
+    .on("change", applyTrail);
+  trails.addBinding(motion, "speed", { label: "Flow speed ×", min: 0.25, max: 8, step: 0.05 }).on(
+    "change",
+    guarded(() => app.setParticleSpeed(motion.speed)),
+  );
+
+  const dof = pane.addFolder({ title: "DOF", expanded: false });
+  dof.addBinding(post, "dofEnabled", { label: "Enabled" });
+  const autoFocus = dof.addBinding(post, "autoFocus", { label: "Auto focus" });
+  const focus = dof.addBinding(post, "focus", {
+    label: "Focus distance",
+    min: 0.1,
+    max: 60,
+    step: 0.1,
+    disabled: post.autoFocus,
+  });
+  autoFocus.on("change", () => {
+    focus.disabled = post.autoFocus;
+  });
+  dof.addBinding(post, "aperture", { label: "Aperture", min: 0, max: 0.1, step: 0.001 });
+  dof.addBinding(post, "maxBlur", { label: "Max blur (px)", min: 0, max: 24, step: 0.5 });
+  dof.on("change", applyPost);
+
+  const ao = pane.addFolder({ title: "SSAO", expanded: false });
+  ao.addBinding(post, "aoEnabled", { label: "Enabled" });
+  for (const [key, label, min, max, step] of [
+    ["aoIntensity", "Intensity", 0, 3, 0.05],
+    ["aoRadius", "Radius", 0.02, 2, 0.01],
+    ["aoBias", "Bias", 0, 0.1, 0.001],
+    ["aoPower", "Power", 0.25, 4, 0.05],
+  ] as const) {
+    ao.addBinding(post, key, { label, min, max, step });
+  }
+  ao.on("change", applyPost);
+  return pane;
+}

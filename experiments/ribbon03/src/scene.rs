@@ -1,0 +1,521 @@
+use belfast::{
+    Buffer, BufferUsage, Device, OrbitalControl, OrbitalControlOptions, OrthographicCamera,
+    PerspectiveCamera,
+};
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
+
+use crate::{
+    input::SkeletonInput,
+    post::{PostProcess, PostSettings, COLOR_FORMAT},
+    simulation::{seed_particles, Simulation, HISTORY_LENGTH, PARTICLE_COUNT},
+    vortex_debug::VortexDebug,
+};
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SceneUniform {
+    view_projection: [f32; 16],
+    light_projection: [f32; 16],
+    counts: [u32; 4],
+    light: [f32; 4],
+    trail: [f32; 4],
+}
+
+pub struct Scene {
+    pub camera: PerspectiveCamera,
+    pub control: OrbitalControl,
+    pub skeleton: SkeletonInput,
+    simulation: Simulation,
+    post: PostProcess,
+    vortex_debug: VortexDebug,
+    pub show_vortex: bool,
+    uniform: Buffer,
+    camera_group: wgpu::BindGroup,
+    history_group: wgpu::BindGroup,
+    shadow_group: wgpu::BindGroup,
+    shadow_view: wgpu::TextureView,
+    trails: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
+    floor: wgpu::RenderPipeline,
+    light: OrthographicCamera,
+    dt: f32,
+    time: f32,
+    trail_length: u32,
+    trail_thickness: f32,
+}
+
+fn buffer_entry(
+    binding: u32,
+    ty: wgpu::BufferBindingType,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn pipeline(
+    device: &Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    vertex: &str,
+    fragment: &str,
+    shadow: bool,
+) -> wgpu::RenderPipeline {
+    let targets = [Some(wgpu::ColorTargetState {
+        format: COLOR_FORMAT,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    device
+        .gpu()
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(vertex),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vertex),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fragment),
+                compilation_options: Default::default(),
+                targets: if shadow { &[] } else { &targets },
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: if shadow {
+                    wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 1.5,
+                        clamp: 0.0,
+                    }
+                } else {
+                    Default::default()
+                },
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+impl Scene {
+    pub fn new(device: &Device) -> Result<Self, String> {
+        let simulation = Simulation::new(device)?;
+        let post = PostProcess::new(device, 1, 1);
+        let uniform = Buffer::create(
+            device,
+            std::mem::size_of::<SceneUniform>() as u64,
+            BufferUsage::uniform(),
+            "RibbonScene",
+        );
+        let vortex_debug = VortexDebug::new(device, &uniform, simulation.filaments())?;
+        let camera_layout =
+            device
+                .gpu()
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("RibbonCameraLayout"),
+                    entries: &[buffer_entry(
+                        0,
+                        wgpu::BufferBindingType::Uniform,
+                        wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    )],
+                });
+        let history_layout =
+            device
+                .gpu()
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("RibbonHistoryLayout"),
+                    entries: &[
+                        buffer_entry(
+                            0,
+                            wgpu::BufferBindingType::Storage { read_only: true },
+                            wgpu::ShaderStages::VERTEX,
+                        ),
+                        buffer_entry(
+                            1,
+                            wgpu::BufferBindingType::Storage { read_only: true },
+                            wgpu::ShaderStages::VERTEX,
+                        ),
+                    ],
+                });
+        let shadow_layout =
+            device
+                .gpu()
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("RibbonShadowLayout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Depth,
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                            count: None,
+                        },
+                    ],
+                });
+        let camera_group = device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("RibbonCamera"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.gpu().as_entire_binding(),
+            }],
+        });
+        // Radius and color never change, so rendering can keep this immutable binding.
+        let seeds = Buffer::from_data(
+            device,
+            &seed_particles(),
+            BufferUsage::storage(),
+            "RibbonAppearance",
+        );
+        let history_group = device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("RibbonHistory"),
+            layout: &history_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: simulation.history().gpu().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: seeds.gpu().as_entire_binding(),
+                },
+            ],
+        });
+        let shadow_view = device
+            .gpu()
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("RibbonShadowMap"),
+                size: wgpu::Extent3d {
+                    width: 2048,
+                    height: 2048,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        let sampler = device.gpu().create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("RibbonShadowSampler"),
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let shadow_group = device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("RibbonShadows"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let render_layout = device
+            .gpu()
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("RibbonRenderLayout"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&history_layout),
+                    Some(&shadow_layout),
+                ],
+                immediate_size: 0,
+            });
+        let depth_layout = device
+            .gpu()
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("RibbonDepthLayout"),
+                bind_group_layouts: &[Some(&camera_layout), Some(&history_layout)],
+                immediate_size: 0,
+            });
+        let source = format!(
+            "{}\n{}",
+            belfast::WGSL_SHADOW_PCF_3X3,
+            include_str!("trails.wgsl")
+        );
+        let shader = device
+            .gpu()
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("RibbonTrails"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+        let trails = pipeline(device, &shader, &render_layout, "vs_main", "fs_main", false);
+        let floor = pipeline(
+            device,
+            &shader,
+            &render_layout,
+            "vs_floor",
+            "fs_floor",
+            false,
+        );
+        let shadow = pipeline(
+            device,
+            &shader,
+            &depth_layout,
+            "vs_shadow",
+            "fs_shadow",
+            true,
+        );
+        let mut light = OrthographicCamera::new(-16.0, 16.0, -16.0, 16.0, 0.1, 60.0);
+        light.look_at([8.0, 28.0, 12.0], [0.0, 8.0, 0.0]);
+        let mut camera = PerspectiveCamera::new(std::f32::consts::FRAC_PI_4, 1.0, 0.1, 120.0);
+        let mut control = OrbitalControl::new(OrbitalControlOptions {
+            center: [0.0, 8.0, 0.0],
+            radius: 28.0,
+            min_radius: 3.0,
+            max_radius: 60.0,
+            ..Default::default()
+        })
+        .map_err(|e| e.to_string())?;
+        control.snap_yaw(0.35);
+        control.snap_pitch(0.2);
+        control.update(0.0, &mut camera);
+        Ok(Self {
+            camera,
+            control,
+            skeleton: SkeletonInput::default(),
+            simulation,
+            post,
+            vortex_debug,
+            show_vortex: false,
+            uniform,
+            camera_group,
+            history_group,
+            shadow_group,
+            shadow_view,
+            trails,
+            shadow,
+            floor,
+            light,
+            dt: 0.0,
+            time: 0.0,
+            trail_length: 300,
+            trail_thickness: 1.0,
+        })
+    }
+
+    pub fn set_filament(
+        &mut self,
+        settings: belfast::filament::FilamentSettings,
+    ) -> Result<(), String> {
+        self.simulation.set_filament_settings(settings)
+    }
+
+    pub fn set_particle_speed(&mut self, speed: f32) -> Result<(), String> {
+        self.simulation.set_speed(speed)
+    }
+
+    pub fn set_trail(&mut self, length: u32, thickness: f32) -> Result<(), String> {
+        validate_trail(length, thickness)?;
+        self.trail_length = length;
+        self.trail_thickness = thickness;
+        Ok(())
+    }
+
+    pub fn set_post_processing(&mut self, settings: PostSettings) -> Result<(), String> {
+        self.post.set_settings(settings)
+    }
+
+    pub fn resize(&mut self, device: &Device, width: u32, height: u32) {
+        self.post.resize(device, width.max(1), height.max(1));
+    }
+
+    pub fn update(&mut self, _device: &Device, delta_seconds: f32, _now_ms: f64) {
+        self.dt = delta_seconds.clamp(0.0, 1.0 / 30.0);
+        self.time += self.dt;
+        self.control.update(self.dt, &mut self.camera);
+    }
+
+    pub fn render(&mut self, device: &Device, view: &wgpu::TextureView) -> Result<(), String> {
+        let mut encoder = device
+            .gpu()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("RibbonFrame"),
+            });
+        self.simulation.step(device, &mut encoder, self.dt)?;
+        self.uniform.write(
+            device,
+            &[SceneUniform {
+                view_projection: self.camera.view_projection_matrix(),
+                light_projection: self.light.view_projection_matrix(),
+                counts: [
+                    PARTICLE_COUNT,
+                    HISTORY_LENGTH,
+                    self.simulation.write_slot(),
+                    self.trail_length,
+                ],
+                light: [8.0, 28.0, 12.0, 1.0],
+                trail: [self.trail_thickness, 0.0, 0.0, 0.0],
+            }],
+            0,
+        );
+        let view_matrix = Mat4::from_cols_array(&self.camera.view_matrix());
+        let focus = -view_matrix
+            .transform_point3(Vec3::from_array(self.camera.look_at_target()))
+            .z;
+        self.post
+            .update(device, self.camera.projection_matrix(), focus, self.time);
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("RibbonShadowPass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shadow);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+            pass.set_bind_group(1, &self.history_group, &[]);
+            pass.draw(0..(self.trail_length - 2) * 18, 0..PARTICLE_COUNT);
+        }
+        {
+            let colors = [Some(wgpu::RenderPassColorAttachment {
+                view: self.post.color_view(),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 1.0,
+                        g: 0.922,
+                        b: 0.855,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })];
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("RibbonColorPass"),
+                color_attachments: &colors,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: self.post.depth_view(),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.camera_group, &[]);
+            pass.set_bind_group(1, &self.history_group, &[]);
+            pass.set_bind_group(2, &self.shadow_group, &[]);
+            pass.set_pipeline(&self.floor);
+            pass.draw(0..6, 0..1);
+            pass.set_pipeline(&self.trails);
+            pass.draw(0..(self.trail_length - 2) * 18, 0..PARTICLE_COUNT);
+        }
+        self.post.render(device, &mut encoder, view);
+        if self.show_vortex {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("RibbonVortexOverlay"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.vortex_debug
+                .draw(&mut pass, self.simulation.filaments().rings());
+        }
+        device.queue().submit([encoder.finish()]);
+        Ok(())
+    }
+}
+
+fn validate_trail(length: u32, thickness: f32) -> Result<(), String> {
+    if !(3..=HISTORY_LENGTH).contains(&length) || !(0.1..=5.0).contains(&thickness) {
+        return Err(format!(
+            "Trail length must be 3–{HISTORY_LENGTH} samples and thickness 0.1–5"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn trail_controls_reject_invalid_geometry() {
+        for length in [0, 2, super::HISTORY_LENGTH + 1, u32::MAX] {
+            assert!(super::validate_trail(length, 1.0).is_err());
+        }
+        for thickness in [0.0, 5.1, f32::NAN, f32::INFINITY] {
+            assert!(super::validate_trail(100, thickness).is_err());
+        }
+        assert!(super::validate_trail(3, 0.1).is_ok());
+        assert!(super::validate_trail(100, 5.0).is_ok());
+    }
+
+    #[test]
+    fn trail_and_shadow_shader_validate() {
+        let source = format!(
+            "{}\n{}",
+            belfast::WGSL_SHADOW_PCF_3X3,
+            include_str!("trails.wgsl")
+        );
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+}
