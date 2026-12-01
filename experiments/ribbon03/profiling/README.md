@@ -2,6 +2,8 @@
 
 Device: Apple M2 Pro. Browser: Chrome/WebGPU, foreground tab. Release Wasm build.
 
+These measurements use the defaults at commit `a399999`: flow speed 3, SSAO power 1.5, DOF max blur 8, and no final midtone lift. Later visual-default changes require a fresh baseline before comparing FPS.
+
 Protocol: 1080 × 1920 backing pixels, 3,136 particles, 600 visible/stored history samples, default camera/filament/speed/PCF/SSAO/DOF. Fixed 1/60 s simulation steps in opt-in `?profile=<label>` mode. Warm up 600 frames, then average 1,800 frame intervals as `frames / elapsed seconds`. Pause at the end so results and scene can be inspected. Visibility or size changes invalidate the run. Normal playback retains real elapsed time.
 
 Only one candidate is applied at a time. Retain and commit only when its measured average exceeds the current retained baseline by more than 2 FPS. Failed candidates are reverted. Repeat close or inconsistent measurements before accepting. No unit tests are added or run.

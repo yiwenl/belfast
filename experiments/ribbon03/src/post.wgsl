@@ -156,5 +156,7 @@ fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     let uv = (in.uv - 0.5) * select(vec2(ratio, 1.0), vec2(1.0, 1.0 / ratio), ratio > 1.0);
     color *= mix(1.0, 1.0 - 0.4293759, smoothstep(0.3, 0.8, length(uv)));
     color = clamp(color, vec3(0.0), vec3(1.0));
+    // Gently lift midtones without pushing highlights beyond the display range.
+    color = pow(color, vec3(0.92));
     return vec4(select(color, srgb_to_linear(color), OUTPUT_SRGB_ATTACHMENT), 1.0);
 }

@@ -13,14 +13,14 @@ pnpm --dir experiments/ribbon03 dev
 
 Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
 
-**Canvas size** switches between **Full browser** (the default) and **1080 × 1920** without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the centered 9:16 canvas inside the browser without stretching or cropping. Both modes are independent of `devicePixelRatio`.
+**Canvas size** switches between **Full browser** and **1080 × 1920** (the default) without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the centered 9:16 canvas inside the browser without stretching or cropping. Both modes are independent of `devicePixelRatio`.
 
 The Tweakpane panel updates the running scene without reloading:
 
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
-- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
-- **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur. Auto focus follows the orbital camera target; turn it off to edit focus distance.
-- **SSAO:** enable, intensity, radius, bias, and power.
+- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
+- **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
+- **SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
 Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, camera, and post-processing settings are preserved.
 
@@ -66,7 +66,7 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 The default uses 3,136 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
-The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette. The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
+The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
 Enable **Filament → Debug vortex** to overlay the actual moving vortex rings in different colors. The overlay is drawn after post-processing so the rings stay legible through the particles and depth of field.
 

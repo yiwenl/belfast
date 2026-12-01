@@ -15,7 +15,7 @@ const profile =
 let app: ExperimentApp | undefined;
 let detachInput: (() => void) | undefined;
 let controls: ReturnType<typeof createControls> | undefined;
-let canvasSize: CanvasSize = profile ? "1080x1920" : "full";
+let canvasSize: CanvasSize = "1080x1920";
 let animationFrame = 0;
 let disposed = false;
 

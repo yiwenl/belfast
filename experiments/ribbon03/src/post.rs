@@ -25,12 +25,12 @@ impl Default for PostSettings {
             ao_intensity: 1.0,
             ao_radius: 0.3,
             ao_bias: 0.006,
-            ao_power: 1.5,
+            ao_power: 0.85,
             dof_enabled: true,
             auto_focus: true,
             focus: 28.0,
             aperture: 0.022,
-            max_blur: 8.0,
+            max_blur: 3.5,
         }
     }
 }

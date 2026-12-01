@@ -221,7 +221,7 @@ impl Simulation {
             current: 0,
             write_slot: 0,
             time: 0.0,
-            speed: 3.0,
+            speed: 4.7,
             particle_count,
         })
     }

@@ -7,7 +7,7 @@ export function createControls(
   app: ExperimentApp,
   onError: (error: unknown) => void,
   onCanvasSizeChange: (size: CanvasSize) => void,
-  initialCanvasSize: CanvasSize = "full",
+  initialCanvasSize: CanvasSize = "1080x1920",
 ) {
   const canvas: { size: CanvasSize } = { size: initialCanvasSize };
   const filament = {
@@ -24,18 +24,18 @@ export function createControls(
   };
   const debug = { vortex: false };
   const trail = { count: 3136, length: 600, thickness: 1 };
-  const motion = { speed: 3 };
+  const motion = { speed: 4.7 };
   const post = {
     aoEnabled: true,
     aoIntensity: 1,
     aoRadius: 0.3,
     aoBias: 0.006,
-    aoPower: 1.5,
+    aoPower: 0.85,
     dofEnabled: true,
     autoFocus: true,
     focus: 28,
     aperture: 0.022,
-    maxBlur: 8,
+    maxBlur: 3.5,
   };
   const guarded = (update: () => void) => () => {
     try {
