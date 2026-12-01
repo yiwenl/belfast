@@ -15,7 +15,7 @@ export function createControls(app: ExperimentApp, onError: (error: unknown) => 
     lifetime: 18,
   };
   const debug = { vortex: false };
-  const trail = { length: 300, thickness: 1 };
+  const trail = { count: 3136, length: 300, thickness: 1 };
   const motion = { speed: 3 };
   const post = {
     aoEnabled: true,
@@ -53,6 +53,7 @@ export function createControls(app: ExperimentApp, onError: (error: unknown) => 
     );
   });
   const applyTrail = guarded(() => app.setTrail(trail.length, trail.thickness));
+  const applyParticleCount = guarded(() => app.setParticleCount(trail.count));
   const applyPost = guarded(() => {
     app.setPostProcessing(
       new Float32Array([
@@ -92,6 +93,11 @@ export function createControls(app: ExperimentApp, onError: (error: unknown) => 
   }
 
   const trails = pane.addFolder({ title: "Trail" });
+  trails
+    .addBinding(trail, "count", { label: "Particle count", min: 128, max: 6400, step: 64 })
+    .on("change", (event) => {
+      if (event.last) applyParticleCount();
+    });
   trails
     .addBinding(trail, "length", { label: "Length (samples)", min: 3, max: 600, step: 1 })
     .on("change", applyTrail);

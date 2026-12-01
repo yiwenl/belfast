@@ -13,12 +13,14 @@ pnpm --dir experiments/ribbon03 dev
 
 Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
 
-The Tweakpane panel updates the running scene immediately:
+The Tweakpane panel updates the running scene without reloading:
 
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
-- **Trail:** newest visible history samples (3–600, default 300), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
+- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 300), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
 - **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur. Auto focus follows the orbital camera target; turn it off to edit focus distance.
 - **SSAO:** enable, intensity, radius, bias, and power.
+
+Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, camera, and post-processing settings are preserved.
 
 Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
 

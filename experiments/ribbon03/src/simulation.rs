@@ -29,7 +29,11 @@ pub struct Particle {
 }
 
 pub fn seed_particles() -> Vec<Particle> {
-    (0..PARTICLE_COUNT)
+    seed_particles_with_count(PARTICLE_COUNT)
+}
+
+fn seed_particles_with_count(count: u32) -> Vec<Particle> {
+    (0..count)
         .map(|index| {
             let seed = index.wrapping_mul(31).wrapping_add(17);
             let radius = 2.4 * random01(seed).sqrt();
@@ -94,6 +98,7 @@ pub struct Simulation {
     history: Buffer,
     params: Buffer,
     filaments: FilamentSimulation,
+    filament_settings: FilamentSettings,
     field_step: Compute,
     field_binding: BindGroup,
     particle_step: Compute,
@@ -104,20 +109,28 @@ pub struct Simulation {
     write_slot: u32,
     time: f32,
     speed: f32,
+    particle_count: u32,
 }
 
 impl Simulation {
     pub fn new(device: &Device) -> Result<Self, String> {
+        Self::with_particle_count(device, PARTICLE_COUNT)
+    }
+
+    fn with_particle_count(device: &Device, particle_count: u32) -> Result<Self, String> {
+        if !(128..=6400).contains(&particle_count) {
+            return Err("Particle count must be between 128 and 6400".into());
+        }
         let limits = device.gpu().limits();
-        let history_bytes = u64::from(PARTICLE_COUNT * HISTORY_LENGTH) * 16;
+        let history_bytes = u64::from(particle_count * HISTORY_LENGTH) * 16;
         if history_bytes > limits.max_storage_buffer_binding_size
             || history_bytes > limits.max_buffer_size
-            || (PARTICLE_COUNT * HISTORY_LENGTH).div_ceil(64)
+            || (particle_count * HISTORY_LENGTH).div_ceil(64)
                 > limits.max_compute_workgroups_per_dimension
         {
             return Err("Ribbon history exceeds GPU storage or dispatch limits".into());
         }
-        let particles = seed_particles();
+        let particles = seed_particles_with_count(particle_count);
         let storage = BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC;
         let states = std::array::from_fn(|_| {
             Buffer::from_data(device, &particles, storage, "RibbonParticles")
@@ -198,6 +211,7 @@ impl Simulation {
             history,
             params,
             filaments,
+            filament_settings: default_filament_settings(),
             field_step,
             field_binding,
             particle_step,
@@ -208,7 +222,20 @@ impl Simulation {
             write_slot: 0,
             time: 0.0,
             speed: 3.0,
+            particle_count,
         })
+    }
+
+    pub fn particle_count(&self) -> u32 {
+        self.particle_count
+    }
+
+    pub fn set_particle_count(&mut self, device: &Device, count: u32) -> Result<(), String> {
+        let mut simulation = Self::with_particle_count(device, count)?;
+        simulation.set_filament_settings(self.filament_settings)?;
+        simulation.speed = self.speed;
+        *self = simulation;
+        Ok(())
     }
 
     pub fn set_speed(&mut self, speed: f32) -> Result<(), String> {
@@ -224,7 +251,9 @@ impl Simulation {
     }
 
     pub fn set_filament_settings(&mut self, settings: FilamentSettings) -> Result<(), String> {
-        self.filaments.set_settings(settings)
+        self.filaments.set_settings(settings)?;
+        self.filament_settings = settings;
+        Ok(())
     }
 
     pub fn step(
@@ -249,7 +278,7 @@ impl Simulation {
             device,
             &[Params {
                 step: [dt, self.time, self.speed, 0.0],
-                counts: [PARTICLE_COUNT, HISTORY_LENGTH, slot, 0],
+                counts: [self.particle_count, HISTORY_LENGTH, slot, 0],
             }],
             wgpu::BufferUsages::COPY_SRC,
             "RibbonStepUpload",
@@ -265,14 +294,14 @@ impl Simulation {
         self.particle_step.run(
             encoder,
             Some(&self.particle_bindings[self.current]),
-            [PARTICLE_COUNT.div_ceil(64), 1, 1],
+            [self.particle_count.div_ceil(64), 1, 1],
             Some("RibbonParticleUpdate"),
         );
         self.current = 1 - self.current;
         self.history_step.run(
             encoder,
             Some(&self.history_bindings[self.current]),
-            [(PARTICLE_COUNT * HISTORY_LENGTH).div_ceil(64), 1, 1],
+            [(self.particle_count * HISTORY_LENGTH).div_ceil(64), 1, 1],
             Some("RibbonHistoryAdvection"),
         );
         self.write_slot = slot;

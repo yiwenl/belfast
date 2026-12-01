@@ -75,10 +75,10 @@ fn visibility(world: vec3<f32>) -> f32 {
 @fragment fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
     if (in.skip != 0u) { discard; }
     let diffuse = max(dot(normalize(in.normal), normalize(scene.light.xyz-in.world)),0.);
-    let shade = mix(vec3<f32>(0.74,0.74,0.73), vec3<f32>(1.), visibility(in.world));
+    let shade = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
     let stretched_color = mix(vec3<f32>(0.2,0.45,0.5),vec3<f32>(0.75,0.28,0.12),0.5+0.5*sin(in.world.y*6.+in.world.x*3.));
     let color = select(in.color, stretched_color, in.stretched != 0u);
-    return vec4<f32>(color * (0.5+0.5*diffuse) * shade,1.);
+    return vec4<f32>(color * (0.78+0.22*diffuse) * shade,1.);
 }
 @vertex fn vs_floor(@builtin(vertex_index) index: u32) -> Vertex {
     let corners = array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
@@ -87,7 +87,7 @@ fn visibility(world: vec3<f32>) -> f32 {
     out.world = vec3<f32>(p.x,-0.04,p.y);
     out.position = scene.view_projection * vec4<f32>(out.world,1.);
     out.normal = vec3<f32>(0.,1.,0.);
-    out.color = vec3<f32>(1.,0.922,0.855);
+    out.color = vec3<f32>(0.72,0.664,0.616);
     out.skip = 0u;
     out.stretched = 0u;
     return out;

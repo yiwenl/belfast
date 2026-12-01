@@ -138,7 +138,7 @@ fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
-    var color = pow(max(source_at(vec2<i32>(in.position.xy)).rgb, vec3(0.0)), vec3(1.0 / 1.6));
+    var color = max(source_at(vec2<i32>(in.position.xy)).rgb, vec3(0.0));
     // Preserve ribbon02's warm Fuji grade, lifted contrast and asymmetric corner shade.
     let corner = smoothstep(0.4, 1.2, length(in.uv));
     color = clamp(color - corner * 0.18243475, vec3(0.0), vec3(1.0));
@@ -148,7 +148,7 @@ fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     color = mix(color, smoothstep(vec3(0.0), vec3(1.0), color), 0.35);
     let ratio = post.screen.x / post.screen.y;
     let uv = (in.uv - 0.5) * select(vec2(ratio, 1.0), vec2(1.0, 1.0 / ratio), ratio > 1.0);
-    color *= mix(1.05, 1.05 - 0.4293759, smoothstep(0.3, 0.8, length(uv)));
+    color *= mix(1.0, 1.0 - 0.4293759, smoothstep(0.3, 0.8, length(uv)));
     color = clamp(color, vec3(0.0), vec3(1.0));
     return vec4(select(color, srgb_to_linear(color), OUTPUT_SRGB_ATTACHMENT), 1.0);
 }

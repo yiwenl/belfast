@@ -8,7 +8,7 @@ use glam::{Mat4, Vec3};
 use crate::{
     input::SkeletonInput,
     post::{PostProcess, PostSettings, COLOR_FORMAT},
-    simulation::{seed_particles, Simulation, HISTORY_LENGTH, PARTICLE_COUNT},
+    simulation::{Simulation, HISTORY_LENGTH},
     vortex_debug::VortexDebug,
 };
 
@@ -60,6 +60,28 @@ fn buffer_entry(
         },
         count: None,
     }
+}
+
+fn history_binding(
+    device: &Device,
+    layout: &wgpu::BindGroupLayout,
+    simulation: &Simulation,
+) -> wgpu::BindGroup {
+    device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("RibbonHistory"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: simulation.history().gpu().as_entire_binding(),
+            },
+            // Radius and color remain constant in both particle buffers.
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: simulation.particles().gpu().as_entire_binding(),
+            },
+        ],
+    })
 }
 
 fn pipeline(
@@ -189,27 +211,7 @@ impl Scene {
                 resource: uniform.gpu().as_entire_binding(),
             }],
         });
-        // Radius and color never change, so rendering can keep this immutable binding.
-        let seeds = Buffer::from_data(
-            device,
-            &seed_particles(),
-            BufferUsage::storage(),
-            "RibbonAppearance",
-        );
-        let history_group = device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("RibbonHistory"),
-            layout: &history_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: simulation.history().gpu().as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: seeds.gpu().as_entire_binding(),
-                },
-            ],
-        });
+        let history_group = history_binding(device, &history_layout, &simulation);
         let shadow_view = device
             .gpu()
             .create_texture(&wgpu::TextureDescriptor {
@@ -344,6 +346,20 @@ impl Scene {
         self.simulation.set_speed(speed)
     }
 
+    pub fn set_particle_count(&mut self, device: &Device, count: u32) -> Result<(), String> {
+        if count == self.simulation.particle_count() {
+            return Ok(());
+        }
+        self.simulation.set_particle_count(device, count)?;
+        self.history_group = history_binding(
+            device,
+            &self.trails.get_bind_group_layout(1),
+            &self.simulation,
+        );
+        self.vortex_debug = VortexDebug::new(device, &self.uniform, self.simulation.filaments())?;
+        Ok(())
+    }
+
     pub fn set_trail(&mut self, length: u32, thickness: f32) -> Result<(), String> {
         validate_trail(length, thickness)?;
         self.trail_length = length;
@@ -378,7 +394,7 @@ impl Scene {
                 view_projection: self.camera.view_projection_matrix(),
                 light_projection: self.light.view_projection_matrix(),
                 counts: [
-                    PARTICLE_COUNT,
+                    self.simulation.particle_count(),
                     HISTORY_LENGTH,
                     self.simulation.write_slot(),
                     self.trail_length,
@@ -413,7 +429,10 @@ impl Scene {
             pass.set_pipeline(&self.shadow);
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(1, &self.history_group, &[]);
-            pass.draw(0..(self.trail_length - 2) * 18, 0..PARTICLE_COUNT);
+            pass.draw(
+                0..(self.trail_length - 2) * 18,
+                0..self.simulation.particle_count(),
+            );
         }
         {
             let colors = [Some(wgpu::RenderPassColorAttachment {
@@ -422,9 +441,9 @@ impl Scene {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 1.0,
-                        g: 0.922,
-                        b: 0.855,
+                        r: 0.72,
+                        g: 0.664,
+                        b: 0.616,
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,
@@ -451,7 +470,10 @@ impl Scene {
             pass.set_pipeline(&self.floor);
             pass.draw(0..6, 0..1);
             pass.set_pipeline(&self.trails);
-            pass.draw(0..(self.trail_length - 2) * 18, 0..PARTICLE_COUNT);
+            pass.draw(
+                0..(self.trail_length - 2) * 18,
+                0..self.simulation.particle_count(),
+            );
         }
         self.post.render(device, &mut encoder, view);
         if self.show_vortex {

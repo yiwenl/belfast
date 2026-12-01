@@ -198,6 +198,13 @@ impl ExperimentApp {
         self.scene.set_particle_speed(speed).map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setParticleCount)]
+    pub fn set_particle_count(&mut self, count: u32) -> Result<(), JsValue> {
+        self.scene
+            .set_particle_count(&self.device, count)
+            .map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = setTrail)]
     pub fn set_trail(&mut self, length: u32, thickness: f32) -> Result<(), JsValue> {
         self.scene.set_trail(length, thickness).map_err(js_error)
