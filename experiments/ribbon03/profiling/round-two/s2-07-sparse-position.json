@@ -1,0 +1,28 @@
+{
+  "label": "s2-07-sparse-position",
+  "round": 7,
+  "candidate": "Sparse SSAO position reconstruction",
+  "averageFps": 84.68954225302411,
+  "meanFrameMs": 11.807833333333335,
+  "p95FrameMs": 17.200000000000728,
+  "meanCpuSubmitMs": 0.3552222223414315,
+  "batchFps": [
+    86.53762944587069, 85.71918395336878, 84.30518476886324, 83.33333333333333, 83.93721496320755,
+    84.38818565400844
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -2.0065770119372814,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

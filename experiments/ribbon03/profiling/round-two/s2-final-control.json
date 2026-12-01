@@ -1,0 +1,24 @@
+{
+  "label": "s2-final-control",
+  "averageFps": 84.85522755343523,
+  "meanFrameMs": 11.784777777777776,
+  "p95FrameMs": 17.19999999999891,
+  "meanCpuSubmitMs": 0.2952222226725684,
+  "batchFps": [
+    87.18649190618734, 85.08948577587428, 83.63768156346707, 84.40243079000672, 84.3905595094096,
+    84.51180348188632
+  ],
+  "decision": "CONTROL",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}
