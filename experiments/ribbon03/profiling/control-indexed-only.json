@@ -1,0 +1,24 @@
+{
+  "label": "control-indexed-only",
+  "round": 1,
+  "candidate": "Indexed trail vertices",
+  "averageFps": 83.46045597229111,
+  "meanFrameMs": 11.981722222222224,
+  "p95FrameMs": 17.299999999999272,
+  "meanCpuSubmitMs": 0.3124999992052714,
+  "batchFps": [
+    83.33101858281715, 84.70986869970352, 83.03349017437029, 84.01478660244204, 82.56729234325981,
+    83.14164565030617
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": -0.6776426936525866,
+  "decision": "CONTROL",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

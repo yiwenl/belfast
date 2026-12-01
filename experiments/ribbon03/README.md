@@ -75,3 +75,5 @@ Enable **Filament → Debug vortex** to overlay the actual moving vortex rings i
 ## Profiling
 
 Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, 3,136 particles, 600 history samples, the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time.
+
+The [optimization log](profiling/README.md) records all ten candidates, acceptance decisions, hardware/measurement conditions, and raw FPS samples.

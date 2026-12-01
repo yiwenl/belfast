@@ -33,7 +33,23 @@ These preserve particle count, trail length, render resolution, and all enabled 
 | 5     | History workgroup 128                                 |     84.4817 |                     +0.3436 | REVERT           | —         |
 | 6     | Compile-time history indexing                         |     84.5047 |                     +0.3666 | REVERT           | —         |
 | 7     | RG16Float SSAO target                                 |     84.0638 |                     -0.0743 | REVERT           | —         |
-| 8     | Scalar view depth, two runs (87.7749 / 87.8023)       |     87.7886 |                     +3.6505 | KEEP             | —         |
+| 8     | Scalar view depth, two runs (87.7749 / 87.8023)       |     87.7886 |                     +3.6505 | KEEP             | `d1f346a` |
+| 9     | Precomputed 32-tap DOF kernel                         |     86.2085 |                     -1.5801 | REVERT           | —         |
+| 10    | Fused DOF and final color pass                        |     75.7627 |                    -12.0259 | REVERT           | —         |
+
+## Retained result
+
+Initial baseline: **49.6042 FPS** (two runs combined by total elapsed time). After round 1: **84.1381 FPS**. After round 8: **87.7886 FPS** (two confirmation runs combined), **+38.1844 FPS / +76.98%** versus the original. Rounds 2–7 and 9–10 were reverted; their raw observations remain alongside this log.
+
+The indexed implementation preserves all three tube faces, original triangle order, seam vertices, per-segment flags, and both render passes. Scalar depth reconstruction relies on the current perspective projection; the AO position reconstruction remains unchanged. No particle/history/render-resolution or effect quality reduction was used.
+
+Release Wasm builds and browser WebGPU validation succeeded for every candidate; TypeScript and the final Vite production build also passed. This is a measurement on one Apple M2 Pro/Chrome configuration, not a cross-device performance claim.
+
+## Final cross-check
+
+A later retained-version run measured **85.7993 FPS**, alongside CPU submit time increasing from about **0.08 ms** to **0.31 ms**. This lower observation was kept, not discarded. An interleaved control then measured **83.4605 FPS** for indexed rendering alone, followed by **85.4624 FPS** with scalar depth restored. The two surrounding retained runs combine to **85.6305 FPS**, a **+2.1700 FPS** gain over the interleaved control, still above the requested 2 FPS threshold.
+
+All four measurements of the final implementation combine to a new reference of **86.6961 FPS** over **7,200 measured frame intervals**, versus **49.6042 FPS** originally (**+74.78%**). The round table preserves the baseline used at each decision; `summary.json` records this final aggregate reference. These are observed timings with normal system variability, not a statistical confidence guarantee.
 
 ## References
 

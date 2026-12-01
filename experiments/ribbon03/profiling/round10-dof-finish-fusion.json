@@ -1,0 +1,24 @@
+{
+  "label": "round10-dof-finish-fusion",
+  "round": 10,
+  "candidate": "Fused DOF and final color pass",
+  "averageFps": 75.76267762138865,
+  "meanFrameMs": 13.199111111111112,
+  "p95FrameMs": 17.0,
+  "meanCpuSubmitMs": 0.13822222405009799,
+  "batchFps": [
+    74.37893588535728, 76.1112238684798, 75.62961655784407, 75.62961655784403, 75.79011191673195,
+    77.08713415730914
+  ],
+  "baselineFps": 87.78860503906591,
+  "deltaFps": -12.025927417677266,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}
