@@ -18,7 +18,7 @@ Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan,
 The Tweakpane panel updates the running scene without reloading:
 
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
-- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 300), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
+- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 3).
 - **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur. Auto focus follows the orbital camera target; turn it off to edit focus distance.
 - **SSAO:** enable, intensity, radius, bias, and power.
 
@@ -64,10 +64,14 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 ## Simulation and appearance
 
-The default uses 3,136 particles and displays 300 history samples per particle by default (600 stored), rendered as three-sided tubes with 298 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
+The default uses 3,136 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
 The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette. The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
 Enable **Filament → Debug vortex** to overlay the actual moving vortex rings in different colors. The overlay is drawn after post-processing so the rings stay legible through the particles and depth of field.
 
 **Flow speed ×** scales the filament velocity followed by particle heads and old trail nodes, while the vortex rings retain their own simulation timing. It adds no constant upward motion. Higher lengths increase drawing cost; longer histories also need time to fill after loading.
+
+## Profiling
+
+Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, 3,136 particles, 600 history samples, the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time.

@@ -330,7 +330,7 @@ impl Scene {
             light,
             dt: 0.0,
             time: 0.0,
-            trail_length: 300,
+            trail_length: 600,
             trail_thickness: 1.0,
         })
     }

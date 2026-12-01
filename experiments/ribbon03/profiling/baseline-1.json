@@ -1,0 +1,19 @@
+{
+  "label": "baseline-1",
+  "averageFps": 49.68930382524823,
+  "meanFrameMs": 20.12505555555556,
+  "p95FrameMs": 25.39999999999418,
+  "meanCpuSubmitMs": 0.09827777822812399,
+  "batchFps": [
+    50.716797403299964, 51.38042063437693, 50.52206130010104, 49.57940141136031, 48.36993324949208,
+    47.77070063694268
+  ],
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}
