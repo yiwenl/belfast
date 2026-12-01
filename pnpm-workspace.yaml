@@ -10,5 +10,6 @@ packages:
   - "experiments/image_volume"
   - "experiments/mountain_fold"
   - "experiments/mountain_slice"
+  - "experiments/beyond"
 allowBuilds:
   esbuild: true
