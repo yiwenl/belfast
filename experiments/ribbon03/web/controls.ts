@@ -25,6 +25,7 @@ export function createControls(
   const debug = { vortex: false };
   const trail = { count: 3136, length: 600, thickness: 1 };
   const motion = { speed: 4.7 };
+  const lighting = { brightness: 1, shadowStrength: 1 };
   const post = {
     aoEnabled: true,
     aoIntensity: 1,
@@ -89,6 +90,24 @@ export function createControls(
       "change",
       guarded(() => onCanvasSizeChange(canvas.size)),
     );
+  const light = pane.addFolder({ title: "Lighting" });
+  light.addBinding(lighting, "brightness", {
+    label: "Brightness ×",
+    min: 0.25,
+    max: 2,
+    step: 0.01,
+  });
+  light.addBinding(lighting, "shadowStrength", {
+    label: "PCF shadow ×",
+    min: 0,
+    max: 3,
+    step: 0.01,
+  });
+  light.on(
+    "change",
+    guarded(() => app.setLighting(lighting.brightness, lighting.shadowStrength)),
+  );
+
   const filaments = pane.addFolder({ title: "Filament", expanded: false });
   filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
     "change",

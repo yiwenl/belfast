@@ -44,6 +44,7 @@ pub struct Scene {
     time: f32,
     trail_length: u32,
     trail_thickness: f32,
+    shadow_strength: f32,
 }
 
 fn buffer_entry(
@@ -350,6 +351,7 @@ impl Scene {
             time: 0.0,
             trail_length: 600,
             trail_thickness: 1.0,
+            shadow_strength: 1.0,
         })
     }
 
@@ -389,6 +391,15 @@ impl Scene {
         self.post.set_settings(settings)
     }
 
+    pub fn set_lighting(&mut self, brightness: f32, shadow_strength: f32) -> Result<(), String> {
+        if !(0.0..=3.0).contains(&shadow_strength) {
+            return Err("Shadow strength must be between 0 and 3".into());
+        }
+        self.post.set_brightness(brightness)?;
+        self.shadow_strength = shadow_strength;
+        Ok(())
+    }
+
     pub fn resize(&mut self, device: &Device, width: u32, height: u32) {
         self.post.resize(device, width.max(1), height.max(1));
     }
@@ -418,7 +429,7 @@ impl Scene {
                     self.trail_length,
                 ],
                 light: [8.0, 28.0, 12.0, 1.0],
-                trail: [self.trail_thickness, 0.0, 0.0, 0.0],
+                trail: [self.trail_thickness, self.shadow_strength, 0.0, 0.0],
             }],
             0,
         );

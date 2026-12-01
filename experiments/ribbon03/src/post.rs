@@ -93,6 +93,7 @@ struct Targets {
 
 pub struct PostProcess {
     settings: PostSettings,
+    brightness: f32,
     uniform: Buffer,
     sampler: wgpu::Sampler,
     lookup: wgpu::TextureView,
@@ -360,6 +361,7 @@ impl PostProcess {
         );
         Self {
             settings: PostSettings::default(),
+            brightness: 1.0,
             ao: pipeline("ambient_occlusion", COLOR_FORMAT),
             ao_composite: pipeline("ao_composite", COLOR_FORMAT),
             dof: pipeline("depth_of_field", COLOR_FORMAT),
@@ -397,6 +399,14 @@ impl PostProcess {
         Ok(())
     }
 
+    pub fn set_brightness(&mut self, brightness: f32) -> Result<(), String> {
+        if !(0.25..=2.0).contains(&brightness) {
+            return Err("Brightness must be between 0.25 and 2".into());
+        }
+        self.brightness = brightness;
+        Ok(())
+    }
+
     pub fn settings(&self) -> PostSettings {
         self.settings
     }
@@ -419,7 +429,7 @@ impl PostProcess {
                     size.width as f32,
                     size.height as f32,
                     projection[5].abs() * size.height as f32 * 0.5,
-                    0.0,
+                    self.brightness,
                 ],
                 ao: [
                     settings.ao_intensity,

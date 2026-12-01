@@ -13,16 +13,19 @@ pnpm --dir experiments/ribbon03 dev
 
 Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
 
+Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at its actual rendering resolution, without the control panel or page overlays.
+
 **Canvas size** switches between **Full browser** and **1080 × 1920** (the default) without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the centered 9:16 canvas inside the browser without stretching or cropping. Both modes are independent of `devicePixelRatio`.
 
 The Tweakpane panel updates the running scene without reloading:
 
+- **Lighting:** overall brightness (0.25–2×) and PCF shadow strength (0–3×), both defaulting to 1 to preserve the current look. Shadow strength affects trails and the floor; SSAO remains independently adjustable below.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
 - **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
 - **SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
-Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, camera, and post-processing settings are preserved.
+Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, lighting, camera, and post-processing settings are preserved.
 
 Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
 

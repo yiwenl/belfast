@@ -231,6 +231,13 @@ impl ExperimentApp {
             .map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setLighting)]
+    pub fn set_lighting(&mut self, brightness: f32, shadow_strength: f32) -> Result<(), JsValue> {
+        self.scene
+            .set_lighting(brightness, shadow_strength)
+            .map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = pointerDown)]
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u16, pan: bool) {
         let button = match button {

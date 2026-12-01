@@ -3,6 +3,7 @@ import { createFpsMeter } from "./fps";
 import { bindOrbitInput } from "./input";
 import { createControls, type CanvasSize } from "./controls";
 import { createProfile } from "./profile";
+import { saveJpg } from "./export";
 import "./style.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
@@ -14,6 +15,7 @@ const profile =
   profileLabel === null ? undefined : createProfile(canvas, profileLabel || "baseline");
 let app: ExperimentApp | undefined;
 let detachInput: (() => void) | undefined;
+let detachCapture: (() => void) | undefined;
 let controls: ReturnType<typeof createControls> | undefined;
 let canvasSize: CanvasSize = "1080x1920";
 let animationFrame = 0;
@@ -26,6 +28,7 @@ function dispose() {
   fps.dispose();
   profile?.dispose();
   detachInput?.();
+  detachCapture?.();
   controls?.dispose();
   controls = undefined;
   app?.free();
@@ -73,7 +76,12 @@ async function start() {
       canvasSize,
     );
 
+    let pendingJpg = false;
+    let savingJpg = false;
+    let profileStopped = false;
+
     function frame(timestampMs: number) {
+      animationFrame = 0;
       if (disposed) return;
       try {
         const cpuStart = performance.now();
@@ -84,14 +92,37 @@ async function start() {
         }
         // Use the current clock so input received earlier in this RAF is not dated in the future.
         created.frame(profile?.timestamp() ?? performance.now());
+        if (pendingJpg) {
+          pendingJpg = false;
+          savingJpg = true;
+          void saveJpg(canvas, `ribbon03-${Date.now()}.jpg`)
+            .catch(reportError)
+            .finally(() => {
+              savingJpg = false;
+            });
+        }
         fps.tick(timestampMs);
         status.hidden = true;
-        if (profile?.tick(timestampMs, performance.now() - cpuStart)) return;
+        if (profileStopped) return;
+        if (profile?.tick(timestampMs, performance.now() - cpuStart)) {
+          profileStopped = true;
+          return;
+        }
         animationFrame = requestAnimationFrame(frame);
       } catch (error) {
         reportError(error);
       }
     }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      if (event.repeat || pendingJpg || savingJpg) return;
+      pendingJpg = true;
+      // A finished profile needs one redraw to restore WebGPU's canvas texture for capture.
+      if (animationFrame === 0) animationFrame = requestAnimationFrame(frame);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    detachCapture = () => window.removeEventListener("keydown", onKeyDown);
     animationFrame = requestAnimationFrame(frame);
   } catch (error) {
     reportError(error);

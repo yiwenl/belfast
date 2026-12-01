@@ -3,7 +3,7 @@ struct SceneUniform {
     light_projection: mat4x4<f32>,
     counts: vec4<u32>, // particles, history length, newest slot, visible length
     light: vec4<f32>,
-    trail: vec4<f32>, // radius scale
+    trail: vec4<f32>, // radius scale, shadow strength
 };
 struct Particle {
     pos_size: vec4<f32>,
@@ -73,7 +73,8 @@ fn visibility(world: vec3<f32>) -> f32 {
 @fragment fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
     if (in.skip != 0u) { discard; }
     let diffuse = max(dot(normalize(in.normal), normalize(scene.light.xyz-in.world)),0.);
-    let shade = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
+    let shadow = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
+    let shade = mix(vec3<f32>(1.), shadow, scene.trail.y);
     let stretched_color = mix(vec3<f32>(0.2,0.45,0.5),vec3<f32>(0.75,0.28,0.12),0.5+0.5*sin(in.world.y*6.+in.world.x*3.));
     let color = select(in.color, stretched_color, in.stretched != 0u);
     return vec4<f32>(color * (0.78+0.22*diffuse) * shade,1.);
@@ -91,5 +92,6 @@ fn visibility(world: vec3<f32>) -> f32 {
     return out;
 }
 @fragment fn fs_floor(in: Vertex) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.color * mix(0.82,1.,visibility(in.world)),1.);
+    let shadow = mix(0.82,1.,visibility(in.world));
+    return vec4<f32>(in.color * mix(1., shadow, scene.trail.y),1.);
 }

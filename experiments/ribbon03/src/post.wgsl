@@ -1,6 +1,6 @@
 struct Post {
     inverse_projection: mat4x4<f32>,
-    screen: vec4<f32>,
+    screen: vec4<f32>, // width, height, projection scale, brightness
     ao: vec4<f32>, // intensity, world-space radius, depth bias, power
     lens: vec4<f32>,
 };
@@ -157,6 +157,6 @@ fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     color *= mix(1.0, 1.0 - 0.4293759, smoothstep(0.3, 0.8, length(uv)));
     color = clamp(color, vec3(0.0), vec3(1.0));
     // Gently lift midtones without pushing highlights beyond the display range.
-    color = pow(color, vec3(0.92));
+    color = clamp(pow(color, vec3(0.92)) * post.screen.w, vec3(0.0), vec3(1.0));
     return vec4(select(color, srgb_to_linear(color), OUTPUT_SRGB_ATTACHMENT), 1.0);
 }
