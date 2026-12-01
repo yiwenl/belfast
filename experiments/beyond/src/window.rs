@@ -1,5 +1,4 @@
 use bytemuck::{Pod, Zeroable};
-use glam::Vec2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -25,7 +24,10 @@ impl Window {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn from_corners(xy: &[f32], z: f32) -> Option<Self> {
+        use glam::Vec2;
+
         let xy: &[f32; 8] = xy.try_into().ok()?;
         if !(-12.0..=12.0).contains(&z) || !xy.iter().all(|v| v.is_finite()) {
             return None;

@@ -360,12 +360,11 @@ fn view_bind_group(
     layout: &wgpu::BindGroupLayout,
     uniform: &Buffer,
     terrain: &Buffer,
-    irradiance: &wgpu::Texture,
-    specular: &wgpu::Texture,
-    sampler: &wgpu::Sampler,
+    environment: (&wgpu::Texture, &wgpu::Texture, &wgpu::Sampler),
     detail_map: &wgpu::Texture,
     detail_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
+    let (irradiance, specular, sampler) = environment;
     let irradiance_view = irradiance.create_view(&wgpu::TextureViewDescriptor::default());
     let specular_view = specular.create_view(&wgpu::TextureViewDescriptor::default());
     let detail_view = detail_map.create_view(&wgpu::TextureViewDescriptor::default());
@@ -496,6 +495,7 @@ impl Scene {
         Ok(control)
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn set_ortho_bound(&mut self, bound: f32) {
         self.ortho_bound = bound.clamp(4.5, 30.0);
     }
@@ -683,9 +683,7 @@ impl Scene {
             &view_layout,
             &view_uniform,
             &display_terrain,
-            &env_irradiance,
-            &env_specular,
-            &env_sampler,
+            (&env_irradiance, &env_specular, &env_sampler),
             &detail_map,
             &detail_sampler,
         );
@@ -992,9 +990,7 @@ impl Scene {
             &self.view_layout,
             &self.view_uniform,
             &self.display_terrain,
-            &self.env_irradiance,
-            &self.env_specular,
-            &self.env_sampler,
+            (&self.env_irradiance, &self.env_specular, &self.env_sampler),
             &self.detail_map,
             &self.detail_sampler,
         );
@@ -1021,9 +1017,7 @@ impl Scene {
             &self.view_layout,
             &self.view_uniform,
             &self.display_terrain,
-            &self.env_irradiance,
-            &self.env_specular,
-            &self.env_sampler,
+            (&self.env_irradiance, &self.env_specular, &self.env_sampler),
             &self.detail_map,
             &self.detail_sampler,
         );
@@ -1039,7 +1033,7 @@ impl Scene {
         self.msaa_color = msaa_color(device, width, height);
         self.msaa_depth = depth_view(device, width, height, MSAA_SAMPLES);
         self.fog.resize(device, &self.msaa_depth);
-        self.post.resize(device, &self.msaa_depth, width, height);
+        self.post.resize(device, &self.msaa_depth);
         (self.area_shadow_color, self.area_shadow_depth, self.area_shadow_group) =
             area_shadow_targets(device, width, height, &self.area_shadow_layout);
         Ok(())

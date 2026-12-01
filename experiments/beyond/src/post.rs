@@ -127,7 +127,6 @@ pub struct PostProcess {
     bloom_up: wgpu::RenderPipeline,
     finish: wgpu::RenderPipeline,
     targets: Targets,
-    size: [u32; 2],
 }
 
 fn texture(
@@ -218,9 +217,8 @@ impl Targets {
         uniform: &Buffer,
         sampler: &wgpu::Sampler,
         msaa_depth: &wgpu::TextureView,
-        width: u32,
-        height: u32,
     ) -> Self {
+        let wgpu::Extent3d { width, height, .. } = msaa_depth.texture().size();
         let depth = texture(
             device,
             width,
@@ -377,8 +375,6 @@ impl PostProcess {
             &uniform,
             &sampler,
             depth,
-            2,
-            1,
         );
         Self {
             settings: PostSettings::default(),
@@ -405,11 +401,10 @@ impl PostProcess {
             color_layout,
             resolve,
             targets,
-            size: [2, 1],
         }
     }
 
-    pub fn resize(&mut self, device: &Device, depth: &wgpu::TextureView, width: u32, height: u32) {
+    pub fn resize(&mut self, device: &Device, depth: &wgpu::TextureView) {
         self.targets = Targets::new(
             device,
             &self.common_layout,
@@ -418,10 +413,7 @@ impl PostProcess {
             &self.uniform,
             &self.sampler,
             depth,
-            width,
-            height,
         );
-        self.size = [width, height];
     }
 
     pub(crate) fn update(
@@ -434,6 +426,7 @@ impl PostProcess {
         grain_seed: f32,
     ) {
         let s = &self.settings;
+        let size = self.targets.depth.texture().size();
         let center = camera_view.transform_point3(Vec3::from_slice(&window.center));
         self.uniform.write(
             device,
@@ -462,9 +455,9 @@ impl PostProcess {
                     0.0,
                 ],
                 screen: [
-                    self.size[0] as f32,
-                    self.size[1] as f32,
-                    inverse_projection.inverse().y_axis.y.abs() * self.size[1] as f32 * 0.5,
+                    size.width as f32,
+                    size.height as f32,
+                    inverse_projection.inverse().y_axis.y.abs() * size.height as f32 * 0.5,
                     if perspective { 1.0 } else { 0.0 },
                 ],
                 window_center: center.extend(1.0).to_array(),
