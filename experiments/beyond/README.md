@@ -28,7 +28,7 @@ The receiving device may need to trust the development certificate for WebGPU an
 
 The original seeded 512 × 512 height field, mountain layouts, noise and hydraulic erosion are unchanged. A single terrain mesh spans 12 world units. The initial ridge direction is −145° so the range crosses the window plane with its lower end toward the default camera (+Z).
 
-The default lateral range uses height 2.8, ridge width 0.5, scale 1, rounding 0, three branch levels, surface noise 0.095 and noise floor 0.1. The default seed is `ooCfqc7iimPsDk8a44cixVfZzV8ium5dUQPFjZQn6GpR6dVs3Xq`. A seed in the URL takes precedence.
+The default lateral range uses height 2.8, ridge width 0.5, scale 1, rounding 0, three branch levels, surface noise 0.095 and noise floor 0.1. Each page load generates a fresh random seed. To revisit a mountain, paste its seed into **Mountain range → Seed / fxhash**.
 
 The window lies on the XY plane and faces +Z. Its default rectangle is centered at (0, 1.5, 0), with width 5.5 and height 3.5. In **Local camera - Digit**, four fingertips define a convex quadrilateral on the same plane. Moving the window or its corners updates the scene without regenerating the terrain.
 
@@ -102,7 +102,7 @@ Beyond opens with a tracking selector offering **Off**, **Local camera - Digit**
 - **Save height data:** export interleaved displayed height, displayed initial height, deposited soil and erosion channels with settings. The first two channels include the active noise height detail.
 - **Status** shows simulation progress, step count and errors. Initialization and rendering errors automatically expand this folder.
 
-The URL carries the seed. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.
+Opening a link with a `seed` parameter removes it from the URL. `?paused=1` starts before erosion and `?steps=2400` selects the stopping step. With identical settings and hardware the original terrain simulation remains reproducible.
 
 ## Kinetic window control
 

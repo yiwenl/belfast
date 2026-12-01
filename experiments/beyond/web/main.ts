@@ -4,7 +4,7 @@ import type { BindingApi, FolderApi } from "@tweakpane/core";
 import { bindOrbitInput } from "./input";
 import { bindKineticWindow, type KineticMode } from "./kinetic-window";
 import { generateTerrain } from "./terrain";
-import { DEFAULT_HASH, newHash } from "./hash";
+import { newHash } from "./hash";
 import { download, savePng } from "./export";
 import "./style.css";
 
@@ -14,6 +14,10 @@ const quickMode = document.querySelector<HTMLSelectElement>("#quick-mode")!;
 const fpsReadout = document.querySelector<HTMLElement>("#fps")!;
 const fullControls = document.querySelector<HTMLElement>("#controls")!;
 const url = new URL(location.href);
+if (url.searchParams.has("seed")) {
+  url.searchParams.delete("seed");
+  history.replaceState(history.state, "", url);
+}
 const requestedSteps = Number(url.searchParams.get("steps") ?? 2400);
 const cameraDefaults = {
   yaw: -24.475147247314453,
@@ -24,7 +28,7 @@ const cameraDefaults = {
 };
 const values = {
   renderScale: 1.5,
-  seed: url.searchParams.get("seed") || DEFAULT_HASH,
+  seed: newHash(),
   rangeMode: 0,
   height: 2.8,
   width: 0.5,
@@ -273,9 +277,6 @@ function reset() {
   app.resetTerrain(heights, seeds);
   applyView();
   applyErosion();
-  const next = new URL(location.href);
-  next.searchParams.set("seed", values.seed);
-  history.replaceState(null, "", next);
   message("Seeded terrain regenerated");
 }
 function filename(extension: string, steps: number, seed = values.seed) {
