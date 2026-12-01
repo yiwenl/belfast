@@ -1,7 +1,14 @@
 import { Pane } from "tweakpane";
 import type { ExperimentApp } from "../pkg/experiment";
 
-export function createControls(app: ExperimentApp, onError: (error: unknown) => void) {
+export type CanvasSize = "full" | "1080x1920";
+
+export function createControls(
+  app: ExperimentApp,
+  onError: (error: unknown) => void,
+  onCanvasSizeChange: (size: CanvasSize) => void,
+) {
+  const canvas: { size: CanvasSize } = { size: "full" };
   const filament = {
     originX: 0,
     originY: 0.1,
@@ -72,6 +79,15 @@ export function createControls(app: ExperimentApp, onError: (error: unknown) => 
   });
 
   const pane = new Pane({ title: "Ribbon 03", expanded: window.innerWidth > 600 });
+  pane
+    .addBinding(canvas, "size", {
+      label: "Canvas size",
+      options: { "1080 × 1920": "1080x1920", "Full browser": "full" },
+    })
+    .on(
+      "change",
+      guarded(() => onCanvasSizeChange(canvas.size)),
+    );
   const filaments = pane.addFolder({ title: "Filament", expanded: false });
   filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
     "change",

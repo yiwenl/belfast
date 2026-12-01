@@ -13,6 +13,8 @@ pnpm --dir experiments/ribbon03 dev
 
 Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
 
+**Canvas size** switches between **Full browser** (the default) and **1080 × 1920** without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the centered 9:16 canvas inside the browser without stretching or cropping. Both modes are independent of `devicePixelRatio`.
+
 The Tweakpane panel updates the running scene without reloading:
 
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.

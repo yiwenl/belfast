@@ -1,7 +1,7 @@
 import init, { ExperimentApp } from "../pkg/experiment";
 import { createFpsMeter } from "./fps";
 import { bindOrbitInput } from "./input";
-import { createControls } from "./controls";
+import { createControls, type CanvasSize } from "./controls";
 import "./style.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
@@ -11,6 +11,7 @@ const fps = createFpsMeter(document.querySelector<HTMLElement>("#fps")!);
 let app: ExperimentApp | undefined;
 let detachInput: (() => void) | undefined;
 let controls: ReturnType<typeof createControls> | undefined;
+let canvasSize: CanvasSize = "full";
 let animationFrame = 0;
 let disposed = false;
 
@@ -56,12 +57,19 @@ async function start() {
     }
     app = created;
     detachInput = bindOrbitInput(canvas, created);
-    controls = createControls(created, reportError);
+    controls = createControls(created, reportError, (size) => {
+      canvasSize = size;
+      canvas.classList.toggle("portrait", size === "1080x1920");
+    });
 
     function frame(timestampMs: number) {
       if (disposed) return;
       try {
-        created.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);
+        if (canvasSize === "1080x1920") {
+          created.resize(1080, 1920, 1);
+        } else {
+          created.resize(canvas.clientWidth, canvas.clientHeight, 1.5);
+        }
         // Use the current clock so input received earlier in this RAF is not dated in the future.
         created.frame(performance.now());
         fps.tick(timestampMs);
