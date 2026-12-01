@@ -1,0 +1,24 @@
+{
+  "label": "round03-pcf-bounds",
+  "round": 3,
+  "candidate": "Early shadow-map bounds return",
+  "averageFps": 84.42063990845051,
+  "meanFrameMs": 11.845444444444444,
+  "p95FrameMs": 17.600000000000364,
+  "meanCpuSubmitMs": 0.07400000148349338,
+  "batchFps": [
+    83.89965601141034, 85.5041897052956, 84.34785053560883, 84.52132754831798, 84.36208205618519,
+    83.90904259782397
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": 0.28254124250680945,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

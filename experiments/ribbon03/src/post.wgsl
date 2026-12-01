@@ -32,7 +32,13 @@ fn view_position(p: vec2<i32>) -> vec3<f32> {
     let p4 = post.inverse_projection * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth_at(q), 1.0);
     return p4.xyz / p4.w;
 }
-fn view_depth(p: vec2<i32>) -> f32 { return max(-view_position(p).z, 0.1); }
+fn view_depth(p: vec2<i32>) -> f32 {
+    let d = depth_at(p);
+    // PerspectiveCamera's inverse projection has zero XY coefficients in Z and W.
+    let z = post.inverse_projection[2].z * d + post.inverse_projection[3].z;
+    let w = post.inverse_projection[2].w * d + post.inverse_projection[3].w;
+    return max(-z / w, 0.1);
+}
 fn hash(p: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 fn source_at(p: vec2<i32>) -> vec4<f32> {
     return textureLoad(source, clamp(p, vec2(0), vec2<i32>(textureDimensions(source)) - 1), 0);

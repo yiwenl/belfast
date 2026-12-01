@@ -26,8 +26,14 @@ These preserve particle count, trail length, render resolution, and all enabled 
 | Round | Candidate                                             | Average FPS | Change vs retained baseline | Decision         | Commit    |
 | ----- | ----------------------------------------------------- | ----------: | --------------------------: | ---------------- | --------- |
 | 0     | Original implementation, two runs (49.6893 / 49.5194) |     49.6042 |                           — | Initial baseline | `41f6760` |
-
-| 1 | Indexed trail vertices | 84.1381 | +34.5339 | KEEP | — |
+| 1     | Indexed trail vertices                                |     84.1381 |                    +34.5339 | KEEP             | `c32cd54` |
+| 2     | Constant tube cross-section table                     |     84.1774 |                     +0.0393 | REVERT           | —         |
+| 3     | Early shadow-map bounds return                        |     84.4206 |                     +0.2825 | REVERT           | —         |
+| 4     | Vertex-stage invalid-segment clipping                 |     83.8668 |                     -0.2713 | REVERT           | —         |
+| 5     | History workgroup 128                                 |     84.4817 |                     +0.3436 | REVERT           | —         |
+| 6     | Compile-time history indexing                         |     84.5047 |                     +0.3666 | REVERT           | —         |
+| 7     | RG16Float SSAO target                                 |     84.0638 |                     -0.0743 | REVERT           | —         |
+| 8     | Scalar view depth, two runs (87.7749 / 87.8023)       |     87.7886 |                     +3.6505 | KEEP             | —         |
 
 ## References
 

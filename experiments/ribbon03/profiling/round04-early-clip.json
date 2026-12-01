@@ -1,0 +1,24 @@
+{
+  "label": "round04-early-clip",
+  "round": 4,
+  "candidate": "Vertex-stage invalid-segment clipping",
+  "averageFps": 83.86681949064884,
+  "meanFrameMs": 11.923666666666668,
+  "p95FrameMs": 17.400000000001455,
+  "meanCpuSubmitMs": 0.08638888941870795,
+  "batchFps": [
+    84.30281571404487, 84.30992327796979, 84.50466184051157, 81.96049504139006, 84.06186953597842,
+    84.11608019066311
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": -0.27127917529486467,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

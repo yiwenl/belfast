@@ -1,0 +1,24 @@
+{
+  "label": "round08-scalar-depth-repeat",
+  "round": 8,
+  "candidate": "Scalar view-depth reconstruction",
+  "averageFps": 87.8023082251251,
+  "meanFrameMs": 11.389222222222223,
+  "p95FrameMs": 17.5,
+  "meanCpuSubmitMs": 0.0815000010199017,
+  "batchFps": [
+    87.58612635758494, 89.1053819650707, 87.77062609713278, 88.02042073761115, 87.38203425375741,
+    86.9792119683396
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": 3.6642095591814012,
+  "decision": "KEEP",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

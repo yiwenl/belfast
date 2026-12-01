@@ -1,0 +1,24 @@
+{
+  "label": "round05-history-wg128",
+  "round": 5,
+  "candidate": "History workgroup 128",
+  "averageFps": 84.48165809334286,
+  "meanFrameMs": 11.836888888888888,
+  "p95FrameMs": 17.600000000000364,
+  "meanCpuSubmitMs": 0.10538889010747274,
+  "batchFps": [
+    84.54991263175695, 85.98205841047834, 83.84572386808273, 84.4713501337463, 84.51418429726453,
+    83.56778740354889
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": 0.3435594273991569,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

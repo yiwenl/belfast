@@ -1,0 +1,24 @@
+{
+  "label": "round07-ao-rg16float",
+  "round": 7,
+  "candidate": "RG16Float SSAO target",
+  "averageFps": 84.06383247012232,
+  "meanFrameMs": 11.895722222222222,
+  "p95FrameMs": 17.5,
+  "meanCpuSubmitMs": 0.08505555576748318,
+  "batchFps": [
+    82.65145879824777, 85.1958083662284, 84.50704225352108, 84.40955516164433, 84.01243384020832,
+    83.65167442768315
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": -0.07426619582138017,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}
