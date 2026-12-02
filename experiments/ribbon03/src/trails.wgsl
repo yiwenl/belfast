@@ -18,6 +18,28 @@ struct Particle {
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
 
+struct VoxelRenderParams {
+    counts: vec4<u32>,
+    min_cell: vec4<f32>,
+    dimensions: vec4<u32>,
+    effect: vec4<f32>,
+};
+@group(3) @binding(0) var<uniform> voxel_render: VoxelRenderParams;
+@group(3) @binding(1) var voxel_visibility_map: texture_3d<f32>;
+@group(3) @binding(2) var voxel_visibility_sampler: sampler;
+
+fn voxel_visibility(world: vec3<f32>) -> f32 {
+    if (voxel_render.effect.x <= 0.0) { return 1.0; }
+    let extent = vec3<f32>(voxel_render.dimensions.xyz) * voxel_render.min_cell.w;
+    let relative = world - voxel_render.min_cell.xyz;
+    if (any(relative < vec3(0.0)) || any(relative >= extent)) { return 1.0; }
+    let visibility = textureSampleLevel(voxel_visibility_map, voxel_visibility_sampler,
+        relative / extent, 0.0).r;
+    let edge = min(relative, extent - relative);
+    let fade = smoothstep(0.0, 2.0, min(edge.x, min(edge.y, edge.z)));
+    return mix(1.0, pow(clamp(visibility, 0.12, 1.0), voxel_render.effect.x), fade);
+}
+
 struct Vertex {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
@@ -86,7 +108,7 @@ fn visibility(world: vec3<f32>) -> f32 {
     let diffuse = max(dot(normalize(in.normal), normalize(scene.light.xyz-in.world)),0.);
     let shadow = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
     let shade = mix(vec3<f32>(1.), shadow, scene.trail.y);
-    return vec4<f32>(in.color * (0.78+0.22*diffuse) * shade,1.);
+    return vec4<f32>(in.color * (0.78*voxel_visibility(in.world)+0.22*diffuse) * shade,1.);
 }
 @vertex fn vs_floor(@builtin(vertex_index) index: u32) -> Vertex {
     let corners = array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));

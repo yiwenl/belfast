@@ -239,6 +239,13 @@ impl ExperimentApp {
             .map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setVoxelOcclusion)]
+    pub fn set_voxel_occlusion(&mut self, enabled: bool, strength: f32) -> Result<(), JsValue> {
+        self.scene
+            .set_voxel_occlusion(enabled, strength)
+            .map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = setPalette)]
     pub fn set_palette(
         &mut self,

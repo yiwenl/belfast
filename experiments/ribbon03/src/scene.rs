@@ -11,6 +11,7 @@ use crate::{
     post::{PostProcess, PostSettings, COLOR_FORMAT},
     simulation::{Simulation, HISTORY_LENGTH},
     vortex_debug::VortexDebug,
+    voxel_occlusion::VoxelOcclusion,
 };
 
 #[repr(C)]
@@ -33,6 +34,7 @@ pub struct Scene {
     simulation: Simulation,
     post: PostProcess,
     vortex_debug: VortexDebug,
+    voxel_occlusion: VoxelOcclusion,
     pub show_vortex: bool,
     uniform: Buffer,
     trail_indices: Buffer,
@@ -152,6 +154,7 @@ fn pipeline(
 impl Scene {
     pub fn new(device: &Device) -> Result<Self, String> {
         let simulation = Simulation::new(device)?;
+        let voxel_occlusion = VoxelOcclusion::new(device, &simulation);
         let post = PostProcess::new(device, 1, 1);
         let mut indices = Vec::with_capacity(((HISTORY_LENGTH - 2) * 18) as usize);
         for segment in 0..HISTORY_LENGTH - 2 {
@@ -285,6 +288,7 @@ impl Scene {
                     Some(&camera_layout),
                     Some(&history_layout),
                     Some(&shadow_layout),
+                    Some(voxel_occlusion.layout()),
                 ],
                 immediate_size: 0,
             });
@@ -346,6 +350,7 @@ impl Scene {
             simulation,
             post,
             vortex_debug,
+            voxel_occlusion,
             show_vortex: false,
             uniform,
             trail_indices,
@@ -397,6 +402,7 @@ impl Scene {
             &self.simulation,
         );
         self.vortex_debug = VortexDebug::new(device, &self.uniform, self.simulation.filaments())?;
+        self.voxel_occlusion.rebind(device, &self.simulation);
         Ok(())
     }
 
@@ -418,6 +424,10 @@ impl Scene {
         self.post.set_brightness(brightness)?;
         self.shadow_strength = shadow_strength;
         Ok(())
+    }
+
+    pub fn set_voxel_occlusion(&mut self, enabled: bool, strength: f32) -> Result<(), String> {
+        self.voxel_occlusion.set_settings(enabled, strength)
     }
 
     pub fn set_palette(
@@ -513,6 +523,13 @@ impl Scene {
         self.simulation
             .prepare_mouse_input(&self.camera, &mut self.mouse);
         self.simulation.step(device, &mut encoder, self.dt)?;
+        self.voxel_occlusion.encode(
+            device,
+            &mut encoder,
+            &self.simulation,
+            self.trail_length,
+            self.trail_thickness,
+        );
         self.uniform.write(
             device,
             &[SceneUniform {
@@ -607,6 +624,7 @@ impl Scene {
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(1, &self.history_group, &[]);
             pass.set_bind_group(2, &self.shadow_group, &[]);
+            pass.set_bind_group(3, self.voxel_occlusion.bind_group(), &[]);
             pass.set_pipeline(&self.floor);
             pass.draw(0..6, 0..1);
             pass.set_pipeline(&self.trails);

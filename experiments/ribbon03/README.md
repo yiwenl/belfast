@@ -25,6 +25,7 @@ The Tweakpane panel updates the running scene without reloading:
 - **Reshuffle:** redraws the background and trail colors within the current palette and weights, without switching presets or resetting particles.
 - **Palette weights:** shows the current background and four palette colors as swatches alongside HEX values, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
 - **Lighting:** PCF shadow strength (0–3×, default 1), affecting trails and the floor.
+- **Lighting → Voxel occlusion:** enabled by default, with strength 0–3 (default 1). Adds soft, broad darkening inside dense trail bundles. Toggle it off to compare with the existing PCF and SSAO; strength 0 also bypasses the voxel work. These controls do not restart the simulation.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid 3D:** enable, mouse force, brush radius, flow influence, volume size, cylinder hit radius/height, flow/pressure persistence, pressure steps, vorticity, and a **Clear fluid** button. Ranges and defaults are listed below.
 - **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
@@ -35,6 +36,14 @@ The Tweakpane panel updates the running scene without reloading:
 Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, mouse fluid parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved; the fluid field is cleared.
 
 Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
+
+### Experimental voxel occlusion
+
+Each enabled frame rebuilds a 64×96×64 density grid from the visible trail segments, weighted by segment length and tube cross-section. It uses the same generation and stretched-segment rejection as the trail renderer, so respawn connections do not cast phantom occlusion. Changing particle count, visible trail length or thickness updates the density accordingly.
+
+A compute pass estimates coarse ambient visibility in six directions at multiple distances; the trail shader interpolates that 3D field and applies it to its ambient light. The direct diffuse light, PCF shadows, floor shading, SSAO and DOF retain their existing behavior. This is a soft density-based approximation, not volumetric scattering or an additional directional shadow map.
+
+The grid has 0.5-unit cells and covers X/Z −16…16 and Y −4…44. Occlusion fades at the edges and is absent outside; it does not constrain particle motion. Disabling it or setting strength to 0 skips density construction and occlusion compute passes as well as the shader lookup. GPU resources stay allocated so toggling is immediate.
 
 The dev server watches Rust/WGSL in this experiment and `crates/belfast/src`, rebuilds release Wasm, and reloads after successful builds. TypeScript and CSS use Vite hot reload. Restart after Cargo manifest changes.
 

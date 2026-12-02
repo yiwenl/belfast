@@ -10,3 +10,4 @@ pub mod post;
 pub mod simulation;
 
 mod vortex_debug;
+mod voxel_occlusion;

@@ -56,6 +56,7 @@ export function createControls(
   const trail = { count: 4096, length: 600, thickness: 1 };
   const motion = { speed: 4.7 };
   const lighting = { brightness: 1, shadowStrength: 1 };
+  const voxelOcclusion = { enabled: true, strength: 1 };
   const post = {
     aoEnabled: true,
     aoIntensity: 1,
@@ -111,6 +112,9 @@ export function createControls(
   });
   const applyTrail = guarded(() => app.setTrail(trail.length, trail.thickness));
   const applyParticleCount = guarded(() => app.setParticleCount(trail.count));
+  const applyVoxelOcclusion = guarded(() =>
+    app.setVoxelOcclusion(voxelOcclusion.enabled, voxelOcclusion.strength),
+  );
   const applyPost = guarded(() => {
     app.setPostProcessing(
       new Float32Array([
@@ -197,6 +201,16 @@ export function createControls(
       "change",
       guarded(() => app.setLighting(lighting.brightness, lighting.shadowStrength)),
     );
+
+  const voxel = light.addFolder({ title: "Voxel occlusion" });
+  voxel.addBinding(voxelOcclusion, "enabled", { label: "Enabled" });
+  voxel.addBinding(voxelOcclusion, "strength", {
+    label: "Strength",
+    min: 0,
+    max: 3,
+    step: 0.01,
+  });
+  voxel.on("change", applyVoxelOcclusion);
 
   const filaments = pane.addFolder({ title: "Filament", expanded: false });
   filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
