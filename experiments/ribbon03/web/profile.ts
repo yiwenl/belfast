@@ -55,7 +55,7 @@ export function createProfile(canvas: HTMLCanvasElement, label: string) {
             warmupFrames: WARMUP_FRAMES,
             simulationStep: "1/60 s",
             canvas: size,
-            particles: 3136,
+            particles: 4096,
             trailLength: 600,
             userAgent: navigator.userAgent,
           },

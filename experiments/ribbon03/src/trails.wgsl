@@ -4,6 +4,7 @@ struct SceneUniform {
     counts: vec4<u32>, // particles, history length, newest slot, visible length
     light: vec4<f32>,
     trail: vec4<f32>, // radius scale, shadow strength
+    palette: array<vec4<f32>, 4>, // background, base trail, accent A, accent B
 };
 struct Particle {
     pos_size: vec4<f32>,
@@ -20,9 +21,8 @@ struct Vertex {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) world: vec3<f32>,
-    @location(2) color: vec3<f32>,
+    @location(2) @interpolate(flat) color: vec3<f32>,
     @location(3) @interpolate(flat) skip: u32,
-    @location(4) @interpolate(flat) stretched: u32,
 };
 fn node(particle: u32, age: u32) -> vec4<f32> {
     let slot = (scene.counts.z + scene.counts.y + 1u - scene.counts.w + age) % scene.counts.y;
@@ -50,9 +50,9 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     out.world = world;
     out.position = scene.view_projection * vec4<f32>(world, 1.);
     out.normal = ring_normal;
-    out.color = seeds[particle].color.rgb;
+    let shade = seeds[particle].color.r - 0.84;
+    out.color = scene.palette[1u + particle % 3u].rgb + vec3(shade);
     out.skip = select(0u, 1u, a.w != b.w || b.w != c.w || distance(a.xyz,b.xyz) > 0.5);
-    out.stretched = select(0u, 1u, distance(a.xyz,b.xyz) > 0.1);
     return out;
 }
 @vertex fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> Vertex {
@@ -75,9 +75,7 @@ fn visibility(world: vec3<f32>) -> f32 {
     let diffuse = max(dot(normalize(in.normal), normalize(scene.light.xyz-in.world)),0.);
     let shadow = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
     let shade = mix(vec3<f32>(1.), shadow, scene.trail.y);
-    let stretched_color = mix(vec3<f32>(0.2,0.45,0.5),vec3<f32>(0.75,0.28,0.12),0.5+0.5*sin(in.world.y*6.+in.world.x*3.));
-    let color = select(in.color, stretched_color, in.stretched != 0u);
-    return vec4<f32>(color * (0.78+0.22*diffuse) * shade,1.);
+    return vec4<f32>(in.color * (0.78+0.22*diffuse) * shade,1.);
 }
 @vertex fn vs_floor(@builtin(vertex_index) index: u32) -> Vertex {
     let corners = array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));
@@ -86,9 +84,8 @@ fn visibility(world: vec3<f32>) -> f32 {
     out.world = vec3<f32>(p.x,-0.04,p.y);
     out.position = scene.view_projection * vec4<f32>(out.world,1.);
     out.normal = vec3<f32>(0.,1.,0.);
-    out.color = vec3<f32>(0.72,0.664,0.616);
+    out.color = scene.palette[0].rgb;
     out.skip = 0u;
-    out.stretched = 0u;
     return out;
 }
 @fragment fn fs_floor(in: Vertex) -> @location(0) vec4<f32> {

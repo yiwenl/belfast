@@ -1,5 +1,6 @@
 import { Pane } from "tweakpane";
 import type { ExperimentApp } from "../pkg/experiment";
+import { COLOR_PRESETS } from "./palettes";
 
 export type CanvasSize = "full" | "1080x1920";
 
@@ -10,6 +11,7 @@ export function createControls(
   initialCanvasSize: CanvasSize = "1080x1920",
 ) {
   const canvas: { size: CanvasSize } = { size: initialCanvasSize };
+  const palette = { preset: 0 };
   const filament = {
     originX: 0,
     originY: 0.1,
@@ -23,7 +25,7 @@ export function createControls(
     lifetime: 18,
   };
   const debug = { vortex: false };
-  const trail = { count: 3136, length: 600, thickness: 1 };
+  const trail = { count: 4096, length: 600, thickness: 1 };
   const motion = { speed: 4.7 };
   const lighting = { brightness: 1, shadowStrength: 1 };
   const post = {
@@ -90,6 +92,16 @@ export function createControls(
       "change",
       guarded(() => onCanvasSizeChange(canvas.size)),
     );
+  pane
+    .addBinding(palette, "preset", {
+      label: "Color preset",
+      options: Object.fromEntries(COLOR_PRESETS.map((preset, index) => [preset.name, index])),
+    })
+    .on(
+      "change",
+      guarded(() => app.setPalette(new Float32Array(COLOR_PRESETS[palette.preset].colors))),
+    );
+
   const light = pane.addFolder({ title: "Lighting" });
   light.addBinding(lighting, "brightness", {
     label: "Brightness ×",

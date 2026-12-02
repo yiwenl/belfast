@@ -19,13 +19,14 @@ Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at it
 
 The Tweakpane panel updates the running scene without reloading:
 
+- **Color preset:** the original palette plus six reference-inspired palettes; updates the background/floor and three trail colors without restarting the simulation.
 - **Lighting:** overall brightness (0.25–2×) and PCF shadow strength (0–3×), both defaulting to 1 to preserve the current look. Shadow strength affects trails and the floor; SSAO remains independently adjustable below.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
-- **Trail:** particle count (128–6,400, default 3,136), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
+- **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
 - **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
 - **SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
-Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, lighting, camera, and post-processing settings are preserved.
+Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved.
 
 Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
 
@@ -67,7 +68,7 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 ## Simulation and appearance
 
-The default uses 3,136 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
+The default uses 4,096 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
 The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
@@ -75,9 +76,28 @@ Enable **Filament → Debug vortex** to overlay the actual moving vortex rings i
 
 **Flow speed ×** scales the filament velocity followed by particle heads and old trail nodes, while the vortex rings retain their own simulation timing. It adds no constant upward motion. Higher lengths increase drawing cost; longer histories also need time to fill after loading.
 
+## Color presets
+
+The supplied six-column poster reference combines warm paper backgrounds, ink-like dark accents, and localized persimmon orange, vermilion, muted blue-green or bronze. These palettes reinterpret those relationships rather than claim exact sampled or historically standardized colors. Pale backgrounds use darker base trails for readability; the bronze palette reverses that contrast.
+
+The original **原色・墨青赭石** colors remain the default. Each new preset follows the corresponding reference column from left to right:
+
+| Preset   | Background / floor | Base trail | Vortex accent A | Vortex accent B |
+| -------- | ------------------ | ---------- | --------------- | --------------- |
+| 霜柿丹青 | `#E9DEC4`          | `#A7834C`  | `#D94D20`       | `#342A22`       |
+| 青瓷遠山 | `#E1E4D2`          | `#578A8E`  | `#254743`       | `#B8A374`       |
+| 朱砂映雪 | `#EFEDE4`          | `#89938B`  | `#D63824`       | `#302B28`       |
+| 青綠古銅 | `#3E5147`          | `#C2AA70`  | `#4C9C87`       | `#D8BC7C`       |
+| 書卷赭紅 | `#DCCDB0`          | `#90725B`  | `#963A2C`       | `#E8D6A7`       |
+| 宮牆杏影 | `#E9DECE`          | `#8A9B7E`  | `#C45E43`       | `#D4A86D`       |
+
+Each trail selects one of the three colors by its fixed particle/instance index modulo three, with a small seeded brightness variation. Every segment of that trail shares the same color; movement, stretching and world-space position do not select its color. The colors are distributed evenly across trails.
+
+These are shader input colors: lighting, shadows, SSAO, Fuji grading and vignette still shape the displayed colors. Palette selection preserves brightness, shadow strength and all other controls. JPG export captures the active palette; the debug vortex overlay retains its diagnostic colors.
+
 ## Profiling
 
-Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, 3,136 particles, 600 history samples, the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time.
+Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, 4,096 particles, 600 history samples, the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time.
 
 The [optimization log](profiling/README.md) records all ten candidates, acceptance decisions, hardware/measurement conditions, and raw FPS samples.
 

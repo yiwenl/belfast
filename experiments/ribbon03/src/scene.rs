@@ -20,6 +20,7 @@ struct SceneUniform {
     counts: [u32; 4],
     light: [f32; 4],
     trail: [f32; 4],
+    palette: [[f32; 4]; 4],
 }
 
 pub struct Scene {
@@ -45,6 +46,7 @@ pub struct Scene {
     trail_length: u32,
     trail_thickness: f32,
     shadow_strength: f32,
+    palette: [[f32; 4]; 4],
 }
 
 fn buffer_entry(
@@ -352,6 +354,12 @@ impl Scene {
             trail_length: 600,
             trail_thickness: 1.0,
             shadow_strength: 1.0,
+            palette: [
+                [0.72, 0.664, 0.616, 1.0],
+                [0.84, 0.78, 0.67, 1.0],
+                [0.2, 0.45, 0.5, 1.0],
+                [0.75, 0.28, 0.12, 1.0],
+            ],
         })
     }
 
@@ -400,6 +408,25 @@ impl Scene {
         Ok(())
     }
 
+    pub fn set_palette(&mut self, values: &[f32]) -> Result<(), String> {
+        if values.len() != 12
+            || values
+                .iter()
+                .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
+        {
+            return Err("Expected twelve finite palette channels between 0 and 1".into());
+        }
+        self.palette = std::array::from_fn(|color| {
+            [
+                values[color * 3],
+                values[color * 3 + 1],
+                values[color * 3 + 2],
+                1.0,
+            ]
+        });
+        Ok(())
+    }
+
     pub fn resize(&mut self, device: &Device, width: u32, height: u32) {
         self.post.resize(device, width.max(1), height.max(1));
     }
@@ -430,6 +457,7 @@ impl Scene {
                 ],
                 light: [8.0, 28.0, 12.0, 1.0],
                 trail: [self.trail_thickness, self.shadow_strength, 0.0, 0.0],
+                palette: self.palette,
             }],
             0,
         );
@@ -475,9 +503,9 @@ impl Scene {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.72,
-                        g: 0.664,
-                        b: 0.616,
+                        r: f64::from(self.palette[0][0]),
+                        g: f64::from(self.palette[0][1]),
+                        b: f64::from(self.palette[0][2]),
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,

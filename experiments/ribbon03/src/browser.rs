@@ -238,6 +238,11 @@ impl ExperimentApp {
             .map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setPalette)]
+    pub fn set_palette(&mut self, values: &[f32]) -> Result<(), JsValue> {
+        self.scene.set_palette(values).map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = pointerDown)]
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u16, pan: bool) {
         let button = match button {

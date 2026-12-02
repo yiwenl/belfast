@@ -3,7 +3,7 @@ use belfast::{
     BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device,
 };
 
-pub const PARTICLE_COUNT: u32 = 56 * 56;
+pub const PARTICLE_COUNT: u32 = 64 * 64;
 pub const HISTORY_LENGTH: u32 = 600;
 const FIELD_SIZE: [u32; 3] = [40, 64, 40];
 
