@@ -25,6 +25,16 @@ export function createControls(
     lifetime: 18,
   };
   const debug = { vortex: false };
+  const mouseFluid = {
+    enabled: true,
+    mouseStrength: 12,
+    brushRadius: 0.08,
+    influence: 1,
+    planeSize: 24,
+    velocityRetention: 0.985,
+    pressureRetention: 0.985,
+    pressureIterations: 20,
+  };
   const trail = { count: 4096, length: 600, thickness: 1 };
   const motion = { speed: 4.7 };
   const lighting = { brightness: 1, shadowStrength: 1 };
@@ -60,6 +70,20 @@ export function createControls(
         filament.strength,
         filament.circulation,
         filament.lifetime,
+      ]),
+    );
+  });
+  const applyMouseFluid = guarded(() => {
+    app.setMouseFluid(
+      new Float32Array([
+        Number(mouseFluid.enabled),
+        mouseFluid.mouseStrength,
+        mouseFluid.brushRadius,
+        mouseFluid.influence,
+        mouseFluid.planeSize,
+        mouseFluid.velocityRetention,
+        mouseFluid.pressureRetention,
+        mouseFluid.pressureIterations,
       ]),
     );
   });
@@ -139,6 +163,25 @@ export function createControls(
   ] as const) {
     filaments.addBinding(filament, key, { label, min, max, step }).on("change", applyFilament);
   }
+
+  const fluid = pane.addFolder({ title: "Mouse fluid", expanded: false });
+  fluid.addBinding(mouseFluid, "enabled", { label: "Enabled" });
+  for (const [key, label, min, max, step] of [
+    ["mouseStrength", "Mouse force", 0, 40, 0.5],
+    ["brushRadius", "Brush radius", 0.01, 0.3, 0.005],
+    ["influence", "Influence ×", 0, 5, 0.05],
+    ["planeSize", "Plane size", 8, 80, 1],
+    ["velocityRetention", "Flow persistence", 0, 1, 0.001],
+    ["pressureRetention", "Pressure persistence", 0, 1, 0.001],
+    ["pressureIterations", "Pressure steps", 1, 80, 1],
+  ] as const) {
+    fluid.addBinding(mouseFluid, key, { label, min, max, step });
+  }
+  fluid.on("change", applyMouseFluid);
+  fluid.addButton({ title: "Clear fluid" }).on(
+    "click",
+    guarded(() => app.clearFluid()),
+  );
 
   const trails = pane.addFolder({ title: "Trail" });
   trails

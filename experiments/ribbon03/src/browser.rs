@@ -268,6 +268,48 @@ impl ExperimentApp {
         self.scene.control.scroll(delta);
     }
 
+    #[wasm_bindgen(js_name = mouseMove)]
+    pub fn mouse_move(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        self.scene.mouse_move(x, y, width, height);
+    }
+
+    #[wasm_bindgen(js_name = clearMouse)]
+    pub fn clear_mouse(&mut self) {
+        self.scene.clear_mouse();
+    }
+
+    #[wasm_bindgen(js_name = setMouseFluid)]
+    pub fn set_mouse_fluid(&mut self, values: &[f32]) -> Result<(), JsValue> {
+        if values.len() != 8
+            || values.iter().any(|value| !value.is_finite())
+            || !matches!(values[0], 0.0 | 1.0)
+            || values[7].fract() != 0.0
+            || !(1.0..=80.0).contains(&values[7])
+        {
+            return Err(js_error("Expected eight finite mouse fluid settings, enabled 0/1 and integer pressure steps 1..80"));
+        }
+        self.scene
+            .set_mouse_fluid(crate::mouse::MouseFluidSettings {
+                enabled: values[0] == 1.0,
+                strength: values[1],
+                radius: values[2],
+                influence: values[3],
+                plane_size: values[4],
+                solver: belfast::fluid::FluidSettings {
+                    velocity_dissipation: values[5],
+                    pressure_dissipation: values[6],
+                    pressure_iterations: values[7] as u32,
+                    ..Default::default()
+                },
+            })
+            .map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = clearFluid)]
+    pub fn clear_fluid(&mut self) {
+        self.scene.clear_fluid();
+    }
+
     #[wasm_bindgen(js_name = setSkeleton)]
     pub fn set_skeleton(&mut self, points: &[f32], timestamp_ms: f64) -> Result<(), JsValue> {
         self.scene

@@ -4,8 +4,11 @@ struct Particle {
     color: vec4<f32>,
 };
 struct SimulationParams {
-    step: vec4<f32>, // dt, previous time, particle/trail speed, padding
+    step: vec4<f32>, // dt, previous time, particle/trail speed, mouse fluid influence
     counts: vec4<u32>, // particle count, history length, newest slot, padding
+    plane_origin: vec4<f32>, // xyz center, w full side length
+    plane_right: vec4<f32>,
+    plane_up: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> simulation: SimulationParams;
 @group(0) @binding(1) var<uniform> filament_params: FilamentParams;
@@ -14,6 +17,7 @@ struct SimulationParams {
 @group(0) @binding(4) var<storage, read> particles_in: array<Particle>;
 @group(0) @binding(5) var<storage, read_write> particles_out: array<Particle>;
 @group(0) @binding(6) var<storage, read_write> history: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read> fluid_field: array<vec4<f32>>;
 
 const FIELD_MIN = vec3<f32>(-8.0, -0.5, -8.0);
 const FIELD_MAX = vec3<f32>(8.0, 20.0, 8.0);
@@ -22,19 +26,41 @@ fn field_index(cell: vec3<u32>) -> u32 {
     return cell.x + FIELD_SIZE.x * (cell.y + FIELD_SIZE.y * cell.z);
 }
 
+fn mouse_flow_at(position: vec3<f32>) -> vec3<f32> {
+    if (simulation.step.w == 0.0) { return vec3(0.0); }
+    let local = position - simulation.plane_origin.xyz;
+    let uv = vec2(dot(local, simulation.plane_right.xyz), dot(local, simulation.plane_up.xyz))
+        / simulation.plane_origin.w + vec2(0.5);
+    // This is a finite interaction plane; do not repeat the brush outside it.
+    if (any(uv < vec2(0.0)) || any(uv > vec2(1.0))) { return vec3(0.0); }
+    let p = clamp(uv * f32(FLUID_SIZE) - vec2(0.5), vec2(0.0), vec2(f32(FLUID_SIZE - 1u)));
+    let lo = vec2<u32>(floor(p));
+    let hi = min(lo + 1u, vec2(FLUID_SIZE - 1u));
+    let f = fract(p);
+    let a = mix(fluid_field[lo.x + lo.y * FLUID_SIZE].xy,
+        fluid_field[hi.x + lo.y * FLUID_SIZE].xy, f.x);
+    let b = mix(fluid_field[lo.x + hi.y * FLUID_SIZE].xy,
+        fluid_field[hi.x + hi.y * FLUID_SIZE].xy, f.x);
+    let velocity = mix(a, b, f.y);
+    let edge = smoothstep(0.0, 0.05, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+    // Belfast fluid stores UV/second; convert the velocity back into world space.
+    return (simulation.plane_right.xyz * velocity.x + simulation.plane_up.xyz * velocity.y)
+        * (simulation.plane_origin.w * simulation.step.w * edge);
+}
+
 @compute @workgroup_size(64)
 fn sample_field(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= FIELD_SIZE.x * FIELD_SIZE.y * FIELD_SIZE.z) { return; }
     let cell = vec3<u32>(id.x % FIELD_SIZE.x, (id.x / FIELD_SIZE.x) % FIELD_SIZE.y,
         id.x / (FIELD_SIZE.x * FIELD_SIZE.y));
     let position = mix(FIELD_MIN, FIELD_MAX, vec3<f32>(cell) / vec3<f32>(FIELD_SIZE - 1u));
-    velocity_field[id.x] = vec4<f32>(filament_velocity(position), 0.0);
+    velocity_field[id.x] = vec4<f32>(filament_velocity(position) + mouse_flow_at(position), 0.0);
 }
 
 fn flow_at(position: vec3<f32>) -> vec3<f32> {
     // The grid caches the flow; its edges must not become physical walls.
     if (any(position < FIELD_MIN) || any(position > FIELD_MAX)) {
-        return filament_velocity(position);
+        return filament_velocity(position) + mouse_flow_at(position);
     }
     let p = clamp((position - FIELD_MIN) / (FIELD_MAX - FIELD_MIN), vec3(0.0), vec3(1.0))
         * vec3<f32>(FIELD_SIZE - 1u);

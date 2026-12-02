@@ -11,7 +11,7 @@ pnpm install
 pnpm --dir experiments/ribbon03 dev
 ```
 
-Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom. Camera controls keep the camera at or above the ground (`y = 0`), including during damped motion.
+Open <http://localhost:5184>. Move the mouse over the canvas to stir the fluid. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom. Camera controls keep the camera at or above the ground (`y = 0`), including during damped motion. Camera gestures pause mouse injection; release and move again to stir.
 
 Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at its actual rendering resolution, without the control panel or page overlays.
 
@@ -22,11 +22,12 @@ The Tweakpane panel updates the running scene without reloading:
 - **Color preset:** the original palette plus six reference-inspired palettes; updates the background/floor and three trail colors without restarting the simulation.
 - **Lighting:** overall brightness (0.25–2×) and PCF shadow strength (0–3×), both defaulting to 1 to preserve the current look. Shadow strength affects trails and the floor; SSAO remains independently adjustable below.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
+- **Mouse fluid:** enable, mouse force, brush radius, flow influence, plane size, flow/pressure persistence, pressure steps, and a **Clear fluid** button. Ranges and defaults are listed below.
 - **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
 - **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
 - **SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
-Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved.
+Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, mouse fluid parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved; the fluid field is cleared.
 
 Folders collapse and the panel scrolls on shorter screens. Values reset when the page reloads.
 
@@ -59,9 +60,10 @@ Replace the IP with the development computer's address and open `https://192.168
 | `src/post.rs`                    | SSAO and depth-of-field passes with size-dependent targets.                      |
 | `src/browser.rs`                 | Canvas surface, resize, frame timing, and Wasm API.                              |
 | `web/main.ts`                    | Startup, frame scheduling, error display, and cleanup.                           |
-| `web/controls.ts`                | Live filament, trail, DOF, and SSAO controls.                                    |
+| `web/controls.ts`                | Live filament, mouse fluid, trail, DOF, and SSAO controls.                       |
 | `web/input.ts`                   | Pointer and wheel forwarding in CSS pixels.                                      |
 | `src/input.rs`, `web/kinetic.ts` | Retained optional skeleton input; no camera or tracker starts automatically.     |
+| `src/mouse.rs`                   | Camera-facing plane hit testing and frame-based mouse fluid impulses.            |
 | `tests/gpu.rs`                   | Native rendering and resize validation.                                          |
 
 Rust owns the particle buffers, camera, and render passes. JavaScript forwards input and frame timestamps without reading particle data back to the CPU. `pkg/` and `dist/` are generated outputs.
@@ -70,7 +72,28 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 The default uses 4,096 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
-The frame order is filament → velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
+The frame order is mouse fluid → filament → combined velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
+
+Mouse interaction uses `belfast::fluid` on a fixed 128×128 grid, with 20 pressure iterations and 0.985 retention per 1/60 second by default. A plane, initially 24×24 world units, sits at the camera's look-at target and always faces the camera. Pointer rays hit that plane; CPU hit testing and GPU sampling share its center and right/up axes. The fluid's UV/second velocity is converted back into world space and added to the filament flow. Like ribbon02, the whole trail keeps deforming; ribbon03 also applies the combined flow to particle heads.
+
+The **Mouse fluid** folder starts collapsed and exposes these settings:
+
+| Control                  | Range    | Default | Step  |
+| ------------------------ | -------- | ------- | ----- |
+| Enabled                  | Off / On | On      | —     |
+| Mouse force              | 0–40     | 12      | 0.5   |
+| Brush radius (UV)        | 0.01–0.3 | 0.08    | 0.005 |
+| Influence ×              | 0–5      | 1       | 0.05  |
+| Plane size (world units) | 8–80     | 24      | 1     |
+| Flow persistence         | 0–1      | 0.985   | 0.001 |
+| Pressure persistence     | 0–1      | 0.985   | 0.001 |
+| Pressure steps           | 1–80     | 20      | 1     |
+
+Mouse force scales the injected pointer motion; brush radius sets its footprint on the fluid grid. Influence scales how much fluid velocity reaches the particles and trails. Plane size sets both dimensions of the square interaction plane. Both persistence values are the fraction retained per 1/60 second: higher values last longer. Pressure steps controls solver iterations per simulation step.
+
+Turning **Enabled** off immediately stops fluid influence and clears the field. **Clear fluid** clears only the fluid, preserving the particles and filament. Changing plane size also clears the field so existing UV velocities are not remapped onto a different world-space area. Other mouse fluid parameter changes preserve the current field.
+
+The plane has finite bounds, with a soft fade near its edges, and affects nodes at all depths that project onto it. Moving outside the plane does not inject fluid. Camera motion alone creates no mouse impulse: both pointer samples are reprojected using the current camera. Leaving the canvas, camera gestures, resize, and particle-count rebuilds reset the pointer baseline; rebuilding particle buffers also resets the fluid. The 3D velocity grid caches the combined flow so most history nodes do not need to sample the 2D fluid directly.
 
 Enable **Filament → Debug vortex** to overlay the actual moving vortex rings in different colors. The overlay is drawn after post-processing so the rings stay legible through the particles and depth of field.
 

@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3};
 
 use crate::{
     input::SkeletonInput,
+    mouse::{MouseFlow, MouseFluidSettings},
     post::{PostProcess, PostSettings, COLOR_FORMAT},
     simulation::{Simulation, HISTORY_LENGTH},
     vortex_debug::VortexDebug,
@@ -26,6 +27,7 @@ struct SceneUniform {
 pub struct Scene {
     pub camera: PerspectiveCamera,
     pub control: OrbitalControl,
+    mouse: MouseFlow,
     pub skeleton: SkeletonInput,
     simulation: Simulation,
     post: PostProcess,
@@ -335,6 +337,7 @@ impl Scene {
         Ok(Self {
             camera,
             control,
+            mouse: MouseFlow::default(),
             skeleton: SkeletonInput::default(),
             simulation,
             post,
@@ -380,6 +383,7 @@ impl Scene {
             return Ok(());
         }
         self.simulation.set_particle_count(device, count)?;
+        self.mouse.clear();
         self.history_group = history_binding(
             device,
             &self.trails.get_bind_group_layout(1),
@@ -430,6 +434,26 @@ impl Scene {
 
     pub fn resize(&mut self, device: &Device, width: u32, height: u32) {
         self.post.resize(device, width.max(1), height.max(1));
+        self.mouse.clear();
+    }
+
+    pub fn mouse_move(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        self.mouse.move_to(x, y, width, height);
+    }
+
+    pub fn clear_mouse(&mut self) {
+        self.mouse.clear();
+    }
+
+    pub(crate) fn set_mouse_fluid(&mut self, settings: MouseFluidSettings) -> Result<(), String> {
+        self.simulation.set_mouse_fluid(settings)?;
+        self.mouse.clear();
+        Ok(())
+    }
+
+    pub fn clear_fluid(&mut self) {
+        self.simulation.clear_fluid();
+        self.mouse.clear();
     }
 
     pub fn update(&mut self, _device: &Device, delta_seconds: f32, _now_ms: f64) {
@@ -444,6 +468,8 @@ impl Scene {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("RibbonFrame"),
             });
+        self.simulation
+            .prepare_mouse_input(&self.camera, &mut self.mouse);
         self.simulation.step(device, &mut encoder, self.dt)?;
         self.uniform.write(
             device,

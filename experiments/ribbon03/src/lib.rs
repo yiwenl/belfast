@@ -1,4 +1,5 @@
 pub mod input;
+mod mouse;
 pub mod scene;
 
 #[cfg(target_arch = "wasm32")]

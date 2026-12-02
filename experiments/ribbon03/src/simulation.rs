@@ -1,11 +1,15 @@
 use belfast::{
     filament::{FilamentSettings, FilamentSimulation, WGSL_FILAMENT},
-    BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device,
+    fluid::{FluidSettings, FluidSimulation, FluidSplat},
+    BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device, PerspectiveCamera,
 };
+
+use crate::mouse::{FlowPlane, MouseFlow, MouseFluidSettings, PLANE_SIZE};
 
 pub const PARTICLE_COUNT: u32 = 64 * 64;
 pub const HISTORY_LENGTH: u32 = 600;
 const FIELD_SIZE: [u32; 3] = [40, 64, 40];
+const FLUID_SIZE: u32 = 128;
 
 pub fn default_filament_settings() -> FilamentSettings {
     FilamentSettings {
@@ -78,7 +82,7 @@ fn next_slot(slot: u32) -> u32 {
 
 fn shader_source() -> String {
     format!(
-        "const FIELD_SIZE: vec3<u32> = vec3<u32>({}u, {}u, {}u);\n{WGSL_FILAMENT}\n{}",
+        "const FIELD_SIZE: vec3<u32> = vec3<u32>({}u, {}u, {}u);\nconst FLUID_SIZE: u32 = {FLUID_SIZE}u;\n{WGSL_FILAMENT}\n{}",
         FIELD_SIZE[0],
         FIELD_SIZE[1],
         FIELD_SIZE[2],
@@ -91,6 +95,7 @@ fn shader_source() -> String {
 struct Params {
     step: [f32; 4],
     counts: [u32; 4],
+    plane: FlowPlane,
 }
 
 pub struct Simulation {
@@ -99,6 +104,11 @@ pub struct Simulation {
     params: Buffer,
     filaments: FilamentSimulation,
     filament_settings: FilamentSettings,
+    fluid: FluidSimulation,
+    mouse_fluid_settings: MouseFluidSettings,
+    reset_fluid: bool,
+    plane: FlowPlane,
+    mouse_splats: Vec<FluidSplat>,
     field_step: Compute,
     field_binding: BindGroup,
     particle_step: Compute,
@@ -137,7 +147,12 @@ impl Simulation {
         });
         let history =
             Buffer::from_data(device, &seed_history(&particles), storage, "RibbonHistory");
-        let params = Buffer::create(device, 32, BufferUsage::uniform(), "RibbonSimulationParams");
+        let params = Buffer::create(
+            device,
+            std::mem::size_of::<Params>() as u64,
+            BufferUsage::uniform(),
+            "RibbonSimulationParams",
+        );
         let field = Buffer::create(
             device,
             u64::from(FIELD_SIZE.iter().product::<u32>()) * 16,
@@ -145,6 +160,7 @@ impl Simulation {
             "RibbonVelocityField",
         );
         let filaments = FilamentSimulation::new(device, 6, 12, default_filament_settings())?;
+        let fluid = FluidSimulation::new(device, FLUID_SIZE, FluidSettings::default())?;
         let source = shader_source();
         let pipeline = |label, entry_point| {
             Compute::new(
@@ -170,9 +186,11 @@ impl Simulation {
             device,
             &field_step.get_bind_group_layout(0),
             &[
+                entry(0, &params),
                 entry(1, filaments.params()),
                 entry(2, filaments.field()),
                 entry(3, &field),
+                entry(7, fluid.field()),
             ],
             "RibbonFieldBinding",
         );
@@ -187,6 +205,7 @@ impl Simulation {
                     entry(3, &field),
                     entry(4, &states[i]),
                     entry(5, &states[1 - i]),
+                    entry(7, fluid.field()),
                 ],
                 "RibbonParticleBinding",
             )
@@ -202,6 +221,7 @@ impl Simulation {
                     entry(3, &field),
                     entry(5, &states[i]),
                     entry(6, &history),
+                    entry(7, fluid.field()),
                 ],
                 "RibbonHistoryBinding",
             )
@@ -212,6 +232,15 @@ impl Simulation {
             params,
             filaments,
             filament_settings: default_filament_settings(),
+            fluid,
+            mouse_fluid_settings: MouseFluidSettings::default(),
+            reset_fluid: false,
+            plane: FlowPlane {
+                origin: [0.0, 8.0, 0.0, PLANE_SIZE],
+                right: [1.0, 0.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0, 0.0],
+            },
+            mouse_splats: Vec::with_capacity(belfast::fluid::MAX_SPLATS),
             field_step,
             field_binding,
             particle_step,
@@ -233,6 +262,7 @@ impl Simulation {
     pub fn set_particle_count(&mut self, device: &Device, count: u32) -> Result<(), String> {
         let mut simulation = Self::with_particle_count(device, count)?;
         simulation.set_filament_settings(self.filament_settings)?;
+        simulation.set_mouse_fluid(self.mouse_fluid_settings)?;
         simulation.speed = self.speed;
         *self = simulation;
         Ok(())
@@ -256,6 +286,45 @@ impl Simulation {
         Ok(())
     }
 
+    pub(crate) fn set_mouse_fluid(&mut self, settings: MouseFluidSettings) -> Result<(), String> {
+        settings.validate()?;
+        self.fluid.set_settings(settings.solver)?;
+        if settings.enabled != self.mouse_fluid_settings.enabled
+            || settings.plane_size != self.mouse_fluid_settings.plane_size
+        {
+            self.clear_fluid();
+        }
+        self.mouse_fluid_settings = settings;
+        self.plane.origin[3] = settings.plane_size;
+        Ok(())
+    }
+
+    pub(crate) fn clear_fluid(&mut self) {
+        self.reset_fluid = true;
+        self.mouse_splats.clear();
+    }
+
+    pub(crate) fn prepare_mouse_input(
+        &mut self,
+        camera: &PerspectiveCamera,
+        mouse: &mut MouseFlow,
+    ) {
+        let settings = self.mouse_fluid_settings;
+        self.plane = FlowPlane::from_camera(camera, settings.plane_size);
+        self.mouse_splats.clear();
+        if settings.enabled {
+            mouse.append_splats(
+                camera,
+                &self.plane,
+                settings.strength,
+                settings.radius,
+                &mut self.mouse_splats,
+            );
+        } else {
+            mouse.clear();
+        }
+    }
+
     pub fn step(
         &mut self,
         device: &Device,
@@ -269,6 +338,10 @@ impl Simulation {
             return Err("Ribbon simulation device mismatch".into());
         }
         let dt = dt.min(1.0 / 30.0);
+        if self.reset_fluid {
+            self.fluid.reset(encoder);
+            self.reset_fluid = false;
+        }
         if dt == 0.0 {
             return Ok(());
         }
@@ -277,13 +350,27 @@ impl Simulation {
         let upload = Buffer::from_data(
             device,
             &[Params {
-                step: [dt, self.time, self.speed, 0.0],
+                step: [
+                    dt,
+                    self.time,
+                    self.speed,
+                    if self.mouse_fluid_settings.enabled {
+                        self.mouse_fluid_settings.influence * 0.2
+                    } else {
+                        0.0
+                    },
+                ],
                 counts: [self.particle_count, HISTORY_LENGTH, slot, 0],
+                plane: self.plane,
             }],
             wgpu::BufferUsages::COPY_SRC,
             "RibbonStepUpload",
         );
-        encoder.copy_buffer_to_buffer(upload.gpu(), 0, self.params.gpu(), 0, 32);
+        encoder.copy_buffer_to_buffer(upload.gpu(), 0, self.params.gpu(), 0, self.params.size());
+        if self.mouse_fluid_settings.enabled {
+            self.fluid.step(device, encoder, dt, &self.mouse_splats)?;
+        }
+        self.mouse_splats.clear();
         self.filaments.step(device, encoder, dt)?;
         self.field_step.run(
             encoder,
