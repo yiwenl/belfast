@@ -16,6 +16,7 @@ pub struct PostSettings {
     pub focus: f32,
     pub aperture: f32,
     pub max_blur: f32,
+    pub contrast: f32,
 }
 
 impl Default for PostSettings {
@@ -31,6 +32,7 @@ impl Default for PostSettings {
             focus: 28.0,
             aperture: 0.022,
             max_blur: 3.5,
+            contrast: 1.0,
         }
     }
 }
@@ -45,6 +47,7 @@ impl PostSettings {
             ("Focus distance", self.focus, 0.1, 60.0),
             ("Aperture", self.aperture, 0.0, 0.1),
             ("Maximum blur", self.max_blur, 0.0, 24.0),
+            ("Contrast", self.contrast, 0.0, 2.0),
         ] {
             if !value.is_finite() || !(min..=max).contains(&value) {
                 return Err(format!("{name} must be finite and between {min} and {max}"));
@@ -441,7 +444,7 @@ impl PostProcess {
                     settings.focus_distance(focus_distance),
                     settings.aperture,
                     settings.max_blur,
-                    0.0,
+                    settings.contrast,
                 ],
             }],
             0,

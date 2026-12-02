@@ -64,6 +64,7 @@ export function createControls(
     focus: 28,
     aperture: 0.022,
     maxBlur: 3.5,
+    contrast: 1,
   };
   const guarded = (update: () => void) => () => {
     try {
@@ -117,6 +118,7 @@ export function createControls(
         post.focus,
         post.aperture,
         post.maxBlur,
+        post.contrast,
       ]),
     );
   });
@@ -174,22 +176,17 @@ export function createControls(
   });
 
   const light = pane.addFolder({ title: "Lighting" });
-  light.addBinding(lighting, "brightness", {
-    label: "Brightness ×",
-    min: 0.25,
-    max: 2,
-    step: 0.01,
-  });
-  light.addBinding(lighting, "shadowStrength", {
-    label: "PCF shadow ×",
-    min: 0,
-    max: 3,
-    step: 0.01,
-  });
-  light.on(
-    "change",
-    guarded(() => app.setLighting(lighting.brightness, lighting.shadowStrength)),
-  );
+  light
+    .addBinding(lighting, "shadowStrength", {
+      label: "PCF shadow ×",
+      min: 0,
+      max: 3,
+      step: 0.01,
+    })
+    .on(
+      "change",
+      guarded(() => app.setLighting(lighting.brightness, lighting.shadowStrength)),
+    );
 
   const filaments = pane.addFolder({ title: "Filament", expanded: false });
   filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
@@ -247,7 +244,23 @@ export function createControls(
     guarded(() => app.setParticleSpeed(motion.speed)),
   );
 
-  const dof = pane.addFolder({ title: "DOF", expanded: false });
+  const postProcessing = pane.addFolder({ title: "Post-processing" });
+  postProcessing
+    .addBinding(lighting, "brightness", {
+      label: "Brightness ×",
+      min: 0.25,
+      max: 2,
+      step: 0.01,
+    })
+    .on(
+      "change",
+      guarded(() => app.setLighting(lighting.brightness, lighting.shadowStrength)),
+    );
+  postProcessing
+    .addBinding(post, "contrast", { label: "Contrast ×", min: 0, max: 2, step: 0.01 })
+    .on("change", applyPost);
+
+  const dof = postProcessing.addFolder({ title: "DOF", expanded: false });
   dof.addBinding(post, "dofEnabled", { label: "Enabled" });
   const autoFocus = dof.addBinding(post, "autoFocus", { label: "Auto focus" });
   const focus = dof.addBinding(post, "focus", {
@@ -264,7 +277,7 @@ export function createControls(
   dof.addBinding(post, "maxBlur", { label: "Max blur (px)", min: 0, max: 24, step: 0.5 });
   dof.on("change", applyPost);
 
-  const ao = pane.addFolder({ title: "SSAO", expanded: false });
+  const ao = postProcessing.addFolder({ title: "SSAO", expanded: false });
   ao.addBinding(post, "aoEnabled", { label: "Enabled" });
   for (const [key, label, min, max, step] of [
     ["aoIntensity", "Intensity", 0, 3, 0.05],

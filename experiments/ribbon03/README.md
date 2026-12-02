@@ -22,12 +22,13 @@ The Tweakpane panel updates the running scene without reloading:
 - **Color preset:** the original palette plus six reference-inspired palettes; selecting a preset randomly picks one of its four colors for the background/floor and reshuffles trail color assignments, without restarting the simulation.
 - **Reshuffle:** redraws the background and trail colors within the current palette and weights, without switching presets or resetting particles.
 - **Palette weights:** shows the current background and four palette colors, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
-- **Lighting:** overall brightness (0.25–2×) and PCF shadow strength (0–3×), both defaulting to 1 to preserve the current look. Shadow strength affects trails and the floor; SSAO remains independently adjustable below.
+- **Lighting:** PCF shadow strength (0–3×, default 1), affecting trails and the floor.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid:** enable, mouse force, brush radius, flow influence, plane size, flow/pressure persistence, pressure steps, and a **Clear fluid** button. Ranges and defaults are listed below.
 - **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
-- **DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
-- **SSAO:** enable, intensity, radius, bias, and power (default 0.85).
+- **Post-processing:** overall brightness (0.25–2×, default 1) and contrast (0–2×, default 1), followed by the **DOF** and **SSAO** subfolders. Contrast 1 preserves the current look; lower values soften contrast and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
+- **Post-processing → DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
+- **Post-processing → SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
 Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, mouse fluid parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved; the fluid field is cleared.
 

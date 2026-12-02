@@ -212,8 +212,8 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setPostProcessing)]
     pub fn set_post_processing(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 10 || values.iter().any(|v| !v.is_finite()) {
-            return Err(js_error("Expected ten finite post-processing settings"));
+        if values.len() != 11 || values.iter().any(|v| !v.is_finite()) {
+            return Err(js_error("Expected eleven finite post-processing settings"));
         }
         self.scene
             .set_post_processing(crate::post::PostSettings {
@@ -227,6 +227,7 @@ impl ExperimentApp {
                 focus: values[7],
                 aperture: values[8],
                 max_blur: values[9],
+                contrast: values[10],
             })
             .map_err(js_error)
     }
