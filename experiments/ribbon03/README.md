@@ -32,9 +32,10 @@ The Tweakpane panel updates the running scene without reloading:
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid 3D:** enable, mouse force, brush radius, flow influence, volume size, cylinder hit radius/height, flow/pressure persistence, pressure steps, vorticity, and a **Clear fluid** button. Ranges and defaults are listed below.
 - **Trail:** particle count (128–8,192, default 4,352), newest visible history samples (3–800, default 410), thickness multiplier (0.1–5, default 1), and flow speed multiplier (0.25–8, default 4.7).
-- **Post-processing:** overall brightness (0.25–2×, default 1.16) and contrast (0–2×, default 1.09), followed by the **DOF** and **SSAO** subfolders. Contrast 1 leaves contrast unchanged; lower values soften it and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
+- **Post-processing:** overall brightness (0.25–2×, default 1.16) and contrast (0–2×, default 1.09), followed by the **DOF**, **SSAO**, and **Film grain** subfolders. Contrast 1 leaves contrast unchanged; lower values soften it and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
 - **Post-processing → DOF:** enable, auto focus, manual focus distance (default 28), aperture (default 0.012), and maximum blur (default 5 px). DOF and auto focus are enabled by default. Auto focus casts a ray through the canvas center and uses the nearest hit on the interaction cylinder (side or end caps), converted to camera-space depth. It updates with the camera and hit radius/height, even when mouse fluid is disabled. A miss falls back to the orbital camera target. Turn auto focus off to use the manual focus distance; the disabled field shows that saved manual value, not the live automatic distance.
 - **Post-processing → SSAO:** enable, intensity, radius, bias, and power (default 0.85).
+- **Post-processing → Film grain:** enabled by default, strength 0–0.3 (default 0.04), and size 1–4 render pixels (default 1.5). Animated monochrome grain is applied in screen space after grading, brightness, and contrast, in the existing final pass. JPG export includes the grain; voxel debug views bypass it along with the other post-processing effects.
 
 Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, mouse fluid parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved; the fluid field is cleared.
 
@@ -74,10 +75,10 @@ Replace the IP with the development computer's address and open `https://192.168
 | -------------------------------- | -------------------------------------------------------------------------------- |
 | `src/scene.rs`                   | Orbital camera, filament trails, lighting, shadow map, and render orchestration. |
 | `src/simulation.rs`              | GPU particle state, XZ spawning, and rising vortex simulation.                   |
-| `src/post.rs`                    | SSAO and depth-of-field passes with size-dependent targets.                      |
+| `src/post.rs`                    | SSAO, depth of field, grading, and film grain with size-dependent targets.       |
 | `src/browser.rs`                 | Canvas surface, resize, frame timing, and Wasm API.                              |
 | `web/main.ts`                    | Startup, frame scheduling, console error reporting, and cleanup.                 |
-| `web/controls.ts`                | Live filament, mouse fluid, trail, DOF, and SSAO controls.                       |
+| `web/controls.ts`                | Live filament, mouse fluid, trail, lighting, and post-processing controls.       |
 | `web/input.ts`                   | Pointer and wheel forwarding in CSS pixels.                                      |
 | `src/input.rs`, `web/kinetic.ts` | Retained optional skeleton input; no camera or tracker starts automatically.     |
 | `src/mouse.rs`                   | Cylinder hit testing and frame-based mouse fluid impulses.                       |
@@ -89,7 +90,7 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 The default uses 4,352 particles and displays the newest 410 history samples per particle (800 stored), rendered as three-sided tubes with 408 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
-The frame order is mouse fluid → filament → combined velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
+The frame order is mouse fluid → filament → combined velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92), brightness, and contrast → film grain. Grain shares the final pass and needs no extra texture or render pass. The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
 Mouse interaction uses [`belfast::fluid3D`](../../crates/belfast/src/fluid3d/README.md) on a 64³ grid, with 20 pressure iterations, vorticity confinement strength 2, and 0.985 retention per 1/60 second by default. The cubic volume is fixed in world space at `[0, 8, 0]`, initially 24 world units on each side. Pointer rays hit a closed cylinder along the world Y axis, centered at X/Z zero with its bottom at Y zero. Its default radius is 3.5 and height is 20 world units, approximating the main trail volume. The nearest forward intersection with its side or end caps becomes a spherical force injection inside the fluid volume. The fluid's UVW/second velocity is converted into world space and added to the filament flow, affecting particle heads and the whole trail. Existing flow and the hit cylinder stay in world space when the camera rotates.
 

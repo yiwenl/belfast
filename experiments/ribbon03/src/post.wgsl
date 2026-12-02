@@ -3,6 +3,7 @@ struct Post {
     screen: vec4<f32>, // width, height, projection scale, brightness
     ao: vec4<f32>, // intensity, world-space radius, depth bias, power
     lens: vec4<f32>, // focus distance, aperture, maximum blur, contrast
+    grain: vec4<f32>, // strength (zero when disabled), size in render pixels, frame, unused
 };
 @group(0) @binding(0) var<uniform> post: Post;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -142,6 +143,15 @@ fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
 }
 
+fn film_grain(pixel: vec2<f32>) -> f32 {
+    let cell = vec2<u32>(floor(pixel / post.grain.y));
+    var seed = cell.x * 1973u + cell.y * 9277u + u32(post.grain.z) * 26699u;
+    seed = (seed ^ (seed >> 16u)) * 2246822519u;
+    seed = (seed ^ (seed >> 13u)) * 3266489917u;
+    seed = seed ^ (seed >> 16u);
+    return f32(seed & 0x00ffffffu) / 16777216.0 * 2.0 - 1.0;
+}
+
 @fragment
 fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     var color = max(source_at(vec2<i32>(in.position.xy)).rgb, vec3(0.0));
@@ -159,5 +169,11 @@ fn post_finish(in: Pixel) -> @location(0) vec4<f32> {
     // Gently lift midtones without pushing highlights beyond the display range.
     color = clamp(pow(color, vec3(0.92)) * post.screen.w, vec3(0.0), vec3(1.0));
     color = clamp(mix(vec3(0.5), color, post.lens.w), vec3(0.0), vec3(1.0));
+    if (post.grain.x > 0.0) {
+        let luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        // Fade grain at the tonal extremes so blacks and highlights stay clean.
+        let weight = 4.0 * luminance * (1.0 - luminance);
+        color = clamp(color + film_grain(in.position.xy) * post.grain.x * weight, vec3(0.0), vec3(1.0));
+    }
     return vec4(select(color, srgb_to_linear(color), OUTPUT_SRGB_ATTACHMENT), 1.0);
 }

@@ -17,6 +17,9 @@ pub struct PostSettings {
     pub aperture: f32,
     pub max_blur: f32,
     pub contrast: f32,
+    pub grain_enabled: bool,
+    pub grain_strength: f32,
+    pub grain_size: f32,
 }
 
 impl Default for PostSettings {
@@ -33,6 +36,9 @@ impl Default for PostSettings {
             aperture: 0.012,
             max_blur: 5.0,
             contrast: 1.09,
+            grain_enabled: true,
+            grain_strength: 0.04,
+            grain_size: 1.5,
         }
     }
 }
@@ -48,6 +54,8 @@ impl PostSettings {
             ("Aperture", self.aperture, 0.0, 0.1),
             ("Maximum blur", self.max_blur, 0.0, 24.0),
             ("Contrast", self.contrast, 0.0, 2.0),
+            ("Grain strength", self.grain_strength, 0.0, 0.3),
+            ("Grain size", self.grain_size, 1.0, 4.0),
         ] {
             if !value.is_finite() || !(min..=max).contains(&value) {
                 return Err(format!("{name} must be finite and between {min} and {max}"));
@@ -80,6 +88,7 @@ struct PostUniform {
     screen: [f32; 4],
     ao: [f32; 4],
     lens: [f32; 4],
+    grain: [f32; 4],
 }
 
 struct Surface {
@@ -421,7 +430,7 @@ impl PostProcess {
         &self.targets.depth
     }
 
-    pub fn update(&self, device: &Device, projection: [f32; 16], focus_distance: f32, _time: f32) {
+    pub fn update(&self, device: &Device, projection: [f32; 16], focus_distance: f32, time: f32) {
         let size = self.targets.depth.texture().size();
         let settings = &self.settings;
         self.uniform.write(
@@ -445,6 +454,16 @@ impl PostProcess {
                     settings.aperture,
                     settings.max_blur,
                     settings.contrast,
+                ],
+                grain: [
+                    if settings.grain_enabled {
+                        settings.grain_strength
+                    } else {
+                        0.0
+                    },
+                    settings.grain_size,
+                    (time * 60.0).floor(),
+                    0.0,
                 ],
             }],
             0,

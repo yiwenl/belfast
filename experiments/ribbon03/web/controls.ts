@@ -70,6 +70,9 @@ export function createControls(
     aperture: 0.012,
     maxBlur: 5,
     contrast: 1.09,
+    grainEnabled: true,
+    grainStrength: 0.04,
+    grainSize: 1.5,
   };
   const guarded = (update: () => void) => () => {
     try {
@@ -131,6 +134,9 @@ export function createControls(
         post.aperture,
         post.maxBlur,
         post.contrast,
+        Number(post.grainEnabled),
+        post.grainStrength,
+        post.grainSize,
       ]),
     );
   });
@@ -326,5 +332,11 @@ export function createControls(
     ao.addBinding(post, key, { label, min, max, step });
   }
   ao.on("change", applyPost);
+
+  const grain = postProcessing.addFolder({ title: "Film grain", expanded: false });
+  grain.addBinding(post, "grainEnabled", { label: "Enabled" });
+  grain.addBinding(post, "grainStrength", { label: "Strength", min: 0, max: 0.3, step: 0.005 });
+  grain.addBinding(post, "grainSize", { label: "Size (px)", min: 1, max: 4, step: 0.1 });
+  grain.on("change", applyPost);
   return pane;
 }
