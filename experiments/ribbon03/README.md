@@ -15,13 +15,15 @@ Open <http://localhost:5184>. Move the mouse over the canvas to stir the fluid. 
 
 Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at its actual rendering resolution, without the control panel or page overlays.
 
-**Canvas size** switches between **Full browser** and **1080 × 1920** (the default) without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the centered 9:16 canvas inside the browser without stretching or cropping. Both modes are independent of `devicePixelRatio`.
+**Canvas size** switches between **Full browser** and **1080 × 1920** (the default) without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the 9:16 canvas inside the browser without stretching or cropping. When the viewport is taller than it is wide, the fixed canvas aligns left and Tweakpane sits at the top-right; otherwise the canvas is centered. Both modes are independent of `devicePixelRatio`.
+
+Normal playback shows only the canvas, Tweakpane, and FPS meter. Errors are logged to the browser console.
 
 The Tweakpane panel updates the running scene without reloading:
 
 - **Color preset:** the original palette plus six reference-inspired palettes; selecting a preset randomly picks one of its four colors for the background/floor and reshuffles trail color assignments, without restarting the simulation.
 - **Reshuffle:** redraws the background and trail colors within the current palette and weights, without switching presets or resetting particles.
-- **Palette weights:** shows the current background and four palette colors, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
+- **Palette weights:** shows the current background and four palette colors as swatches alongside HEX values, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
 - **Lighting:** PCF shadow strength (0–3×, default 1), affecting trails and the floor.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid:** enable, mouse force, brush radius, flow influence, plane size, flow/pressure persistence, pressure steps, and a **Clear fluid** button. Ranges and defaults are listed below.
@@ -62,7 +64,7 @@ Replace the IP with the development computer's address and open `https://192.168
 | `src/simulation.rs`              | GPU particle state, XZ spawning, and rising vortex simulation.                   |
 | `src/post.rs`                    | SSAO and depth-of-field passes with size-dependent targets.                      |
 | `src/browser.rs`                 | Canvas surface, resize, frame timing, and Wasm API.                              |
-| `web/main.ts`                    | Startup, frame scheduling, error display, and cleanup.                           |
+| `web/main.ts`                    | Startup, frame scheduling, console error reporting, and cleanup.                 |
 | `web/controls.ts`                | Live filament, mouse fluid, trail, DOF, and SSAO controls.                       |
 | `web/input.ts`                   | Pointer and wheel forwarding in CSS pixels.                                      |
 | `src/input.rs`, `web/kinetic.ts` | Retained optional skeleton input; no camera or tracker starts automatically.     |
@@ -113,7 +115,7 @@ The original **原色・墨青赭石** colors remain the default. Each new prese
 | 霜柿丹青 | `#E9DEC4` | `#A7834C` | `#D94D20` | `#342A22` |
 | 青瓷遠山 | `#E1E4D2` | `#578A8E` | `#254743` | `#B8A374` |
 | 朱砂映雪 | `#EFEDE4` | `#89938B` | `#D63824` | `#302B28` |
-| 青綠古銅 | `#3E5147` | `#C2AA70` | `#4C9C87` | `#D8BC7C` |
+| 青綠古銅 | `#3E5147` | `#C2AA70` | `#4C9C87` | `#D97832` |
 | 書卷赭紅 | `#DCCDB0` | `#90725B` | `#963A2C` | `#E8D6A7` |
 | 宮牆杏影 | `#E9DECE` | `#8A9B7E` | `#C45E43` | `#D4A86D` |
 

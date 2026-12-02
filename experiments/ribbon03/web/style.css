@@ -32,27 +32,19 @@ canvas.portrait {
   aspect-ratio: 9 / 16;
 }
 
-aside {
-  position: fixed;
-  top: 24px;
-  left: 28px;
-  display: grid;
-  gap: 8px;
-  padding: 8px 10px;
-  margin: -8px -10px;
-  border-radius: 4px;
-  background: #f7efe6e6;
-  pointer-events: none;
+@media (aspect-ratio < 1 / 1) {
+  canvas.portrait {
+    margin-right: auto;
+  }
+
+  canvas.portrait ~ .tp-dfwv {
+    top: 0 !important;
+    right: 0 !important;
+    width: min(280px, 100vw) !important;
+    max-height: 100dvh;
+  }
 }
 
-aside strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-aside span {
-  font-size: 12px;
-  color: #625b54;
-}
 #fps {
   position: fixed;
   bottom: 24px;
@@ -77,11 +69,13 @@ aside span {
   overflow-y: auto;
 }
 
+/* Read-only palette previews should retain their actual colors. */
+.palette-color-preview .tp-colswv.tp-v-disabled,
+.palette-color-preview input:disabled {
+  opacity: 1;
+}
+
 @media (max-width: 600px) {
-  aside {
-    left: 16px;
-    right: 16px;
-  }
   .tp-dfwv {
     top: 88px !important;
     right: 16px !important;
@@ -91,21 +85,4 @@ aside span {
   #fps {
     right: 16px;
   }
-}
-
-#status,
-#error {
-  position: fixed;
-  bottom: 24px;
-  left: 28px;
-  right: 28px;
-  margin: 0;
-  font-size: 13px;
-}
-
-#error {
-  padding: 16px;
-  background: #341c1c;
-  color: #ffd8d8;
-  white-space: pre-wrap;
 }

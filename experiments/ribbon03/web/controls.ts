@@ -162,9 +162,13 @@ export function createControls(
   );
 
   const colors = pane.addFolder({ title: "Palette weights", expanded: false });
-  colors.addBinding(palette, "backgroundHex", { label: "Background", readonly: true });
+  colors
+    .addBinding(palette, "backgroundHex", { label: "Background", disabled: true })
+    .element.classList.add("palette-color-preview");
   colorWeights.forEach((entry, index) => {
-    colors.addBinding(entry, "color", { label: `Color ${index + 1}`, readonly: true });
+    colors
+      .addBinding(entry, "color", { label: `Color ${index + 1}`, disabled: true })
+      .element.classList.add("palette-color-preview");
     colors
       .addBinding(entry, "weight", { label: `Weight ${index + 1}`, min: 0, max: 100, step: 1 })
       .on(

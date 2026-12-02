@@ -7,8 +7,6 @@ import { saveJpg } from "./export";
 import "./style.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
-const status = document.querySelector<HTMLElement>("#status")!;
-const errorOutput = document.querySelector<HTMLElement>("#error")!;
 const fps = createFpsMeter(document.querySelector<HTMLElement>("#fps")!);
 const profileLabel = new URLSearchParams(window.location.search).get("profile");
 const profile =
@@ -43,9 +41,7 @@ function onPageHide(event: PageTransitionEvent) {
 
 function reportError(error: unknown) {
   if (disposed) return;
-  status.hidden = true;
-  errorOutput.hidden = false;
-  errorOutput.textContent = error instanceof Error ? error.message : String(error);
+  console.error("Ribbon 03:", error);
   dispose();
 }
 
@@ -105,7 +101,6 @@ async function start() {
             });
         }
         fps.tick(timestampMs);
-        status.hidden = true;
         if (profileStopped) return;
         if (profile?.tick(timestampMs, performance.now() - cpuStart)) {
           profileStopped = true;
