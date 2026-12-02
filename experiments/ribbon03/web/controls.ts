@@ -11,7 +11,7 @@ export function createControls(
   initialCanvasSize: CanvasSize = "1080x1920",
 ) {
   const canvas: { size: CanvasSize } = { size: initialCanvasSize };
-  const palette = { preset: 0, background: 0, backgroundHex: "" };
+  const palette = { preset: 3, background: 2, backgroundHex: "" };
   const paletteHex = (index: number) =>
     `#${COLOR_PRESETS[palette.preset].colors
       .slice(index * 3, index * 3 + 3)
@@ -42,13 +42,16 @@ export function createControls(
   const debug = { vortex: false };
   const mouseFluid = {
     enabled: true,
-    mouseStrength: 5,
-    brushRadius: 0.08,
+    mouseStrength: 13,
+    brushRadius: 0.15,
     influence: 2.1,
-    planeSize: 24,
+    volumeSize: 24,
     velocityRetention: 0.985,
     pressureRetention: 0.985,
     pressureIterations: 20,
+    vorticity: 2,
+    hitRadius: 3.5,
+    hitHeight: 20,
   };
   const trail = { count: 4096, length: 600, thickness: 1 };
   const motion = { speed: 4.7 };
@@ -96,10 +99,13 @@ export function createControls(
         mouseFluid.mouseStrength,
         mouseFluid.brushRadius,
         mouseFluid.influence,
-        mouseFluid.planeSize,
+        mouseFluid.volumeSize,
         mouseFluid.velocityRetention,
         mouseFluid.pressureRetention,
         mouseFluid.pressureIterations,
+        mouseFluid.vorticity,
+        mouseFluid.hitRadius,
+        mouseFluid.hitHeight,
       ]),
     );
   });
@@ -212,16 +218,19 @@ export function createControls(
     filaments.addBinding(filament, key, { label, min, max, step }).on("change", applyFilament);
   }
 
-  const fluid = pane.addFolder({ title: "Mouse fluid", expanded: false });
+  const fluid = pane.addFolder({ title: "Mouse fluid 3D", expanded: false });
   fluid.addBinding(mouseFluid, "enabled", { label: "Enabled" });
   for (const [key, label, min, max, step] of [
     ["mouseStrength", "Mouse force", 0, 40, 0.5],
     ["brushRadius", "Brush radius", 0.01, 0.3, 0.005],
     ["influence", "Influence ×", 0, 5, 0.05],
-    ["planeSize", "Plane size", 8, 80, 1],
+    ["volumeSize", "Volume size", 8, 80, 1],
+    ["hitRadius", "Hit radius", 0.5, 12, 0.1],
+    ["hitHeight", "Hit height", 1, 40, 0.5],
     ["velocityRetention", "Flow persistence", 0, 1, 0.001],
     ["pressureRetention", "Pressure persistence", 0, 1, 0.001],
     ["pressureIterations", "Pressure steps", 1, 80, 1],
+    ["vorticity", "Vorticity", 0, 30, 0.1],
   ] as const) {
     fluid.addBinding(mouseFluid, key, { label, min, max, step });
   }

@@ -1,10 +1,11 @@
 use belfast::{
-    fluid::{FluidSettings, FluidSplat, MAX_SPLATS},
+    fluid3D::{FluidSettings, FluidSplat, MAX_SPLATS},
     PerspectiveCamera,
 };
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3};
 
-pub(crate) const PLANE_SIZE: f32 = 24.0;
+const VOLUME_SIZE: f32 = 24.0;
+pub(crate) const FLUID_CENTER: [f32; 3] = [0.0, 8.0, 0.0];
 
 #[derive(Clone, Copy)]
 pub(crate) struct MouseFluidSettings {
@@ -12,7 +13,9 @@ pub(crate) struct MouseFluidSettings {
     pub strength: f32,
     pub radius: f32,
     pub influence: f32,
-    pub plane_size: f32,
+    pub volume_size: f32,
+    pub hit_radius: f32,
+    pub hit_height: f32,
     pub solver: FluidSettings,
 }
 
@@ -20,11 +23,16 @@ impl Default for MouseFluidSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            strength: 5.0,
-            radius: 0.08,
+            strength: 13.0,
+            radius: 0.15,
             influence: 2.1,
-            plane_size: PLANE_SIZE,
-            solver: FluidSettings::default(),
+            volume_size: VOLUME_SIZE,
+            hit_radius: 3.5,
+            hit_height: 20.0,
+            solver: FluidSettings {
+                vorticity: 2.0,
+                ..FluidSettings::default()
+            },
         }
     }
 }
@@ -34,32 +42,13 @@ impl MouseFluidSettings {
         if !(0.0..=40.0).contains(&self.strength)
             || !(0.01..=0.3).contains(&self.radius)
             || !(0.0..=5.0).contains(&self.influence)
-            || !(8.0..=80.0).contains(&self.plane_size)
+            || !(8.0..=80.0).contains(&self.volume_size)
+            || !(0.5..=12.0).contains(&self.hit_radius)
+            || !(1.0..=40.0).contains(&self.hit_height)
         {
-            return Err("Mouse fluid needs force 0..40, radius 0.01..0.3, influence 0..5 and plane size 8..80".into());
+            return Err("Mouse fluid needs force 0..40, brush radius 0.01..0.3, influence 0..5, volume size 8..80, hit radius 0.5..12 and hit height 1..40".into());
         }
         self.solver.validate()
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct FlowPlane {
-    pub origin: [f32; 4],
-    pub right: [f32; 4],
-    pub up: [f32; 4],
-}
-
-impl FlowPlane {
-    pub fn from_camera(camera: &PerspectiveCamera, size: f32) -> Self {
-        let inverse = Mat4::from_cols_array(&camera.view_matrix()).inverse();
-        Self {
-            origin: Vec3::from_array(camera.look_at_target())
-                .extend(size)
-                .to_array(),
-            right: inverse.x_axis.truncate().extend(0.0).to_array(),
-            up: inverse.y_axis.truncate().extend(0.0).to_array(),
-        }
     }
 }
 
@@ -89,12 +78,10 @@ impl MouseFlow {
         self.previous.get_or_insert(ndc);
     }
 
-    pub fn append_splats(
+    pub(crate) fn append_splats(
         &mut self,
         camera: &PerspectiveCamera,
-        plane: &FlowPlane,
-        strength: f32,
-        radius: f32,
+        settings: &MouseFluidSettings,
         splats: &mut Vec<FluidSplat>,
     ) {
         let Some(current) = self.current else {
@@ -103,53 +90,84 @@ impl MouseFlow {
         let previous = self.previous.replace(current);
         // Reproject both screen points together so camera easing cannot create an impulse.
         let inverse = Mat4::from_cols_array(&camera.view_projection_matrix()).inverse();
-        let Some(current) = plane_uv(&inverse, plane, current) else {
+        let hit = |ndc| cylinder_hit(&inverse, ndc, settings.hit_radius, settings.hit_height);
+        let Some(current_hit) = hit(current) else {
             self.previous = None;
             return;
         };
-        let Some(previous) = previous.and_then(|ndc| plane_uv(&inverse, plane, ndc)) else {
+        let Some(previous) = previous else {
             return;
         };
-        let delta = current - previous;
-        let distance = delta.length();
+        let Some(previous_hit) = hit(previous) else {
+            return;
+        };
+        let distance = current_hit.distance(previous_hit) / settings.volume_size;
         let remaining = MAX_SPLATS.saturating_sub(splats.len());
-        if distance < 0.000001 || remaining == 0 || strength == 0.0 {
+        if distance < 0.000001 || remaining == 0 || settings.strength == 0.0 {
             return;
         }
-        let count = (distance / (radius * 0.5))
+        let count = (distance / (settings.radius * 0.5))
             .ceil()
             .clamp(1.0, remaining as f32) as u32;
-        let impulse = delta.clamp_length_max(0.2) * strength / count as f32;
         for i in 0..count {
-            let position = previous.lerp(current, (i as f32 + 0.5) / count as f32);
+            // Recast along the screen stroke so splats follow the curved surface, not a chord.
+            let Some(start) = hit(previous.lerp(current, i as f32 / count as f32)) else {
+                continue;
+            };
+            let Some(end) = hit(previous.lerp(current, (i + 1) as f32 / count as f32)) else {
+                continue;
+            };
+            let Some(world) = hit(previous.lerp(current, (i as f32 + 0.5) / count as f32)) else {
+                continue;
+            };
+            let position =
+                (world - Vec3::from_array(FLUID_CENTER)) / settings.volume_size + Vec3::splat(0.5);
+            if position.cmplt(Vec3::ZERO).any() || position.cmpgt(Vec3::ONE).any() {
+                continue;
+            }
+            let velocity = ((end - start) / settings.volume_size)
+                .clamp_length_max(0.2 / count as f32)
+                * settings.strength;
             splats.push(FluidSplat {
                 position: position.to_array(),
-                velocity: impulse.to_array(),
-                radius,
-                density: (distance * 8.0).min(2.0) / count as f32,
+                velocity: velocity.to_array(),
+                radius: settings.radius,
+                density: 0.0,
             });
         }
     }
 }
 
-fn plane_uv(inverse: &Mat4, plane: &FlowPlane, ndc: Vec2) -> Option<Vec2> {
+/// Nearest visible surface of a closed Y-axis cylinder, centered at XZ=0 and based at Y=0.
+fn cylinder_hit(inverse: &Mat4, ndc: Vec2, radius: f32, height: f32) -> Option<Vec3> {
     let near = inverse.project_point3(ndc.extend(0.0));
     let far = inverse.project_point3(ndc.extend(1.0));
-    let ray = far - near;
-    let origin = Vec4::from_array(plane.origin).truncate();
-    let right = Vec4::from_array(plane.right).truncate();
-    let up = Vec4::from_array(plane.up).truncate();
-    let normal = right.cross(up);
-    let denominator = ray.dot(normal);
-    if !near.is_finite() || !ray.is_finite() || denominator.abs() < 0.00001 {
+    let ray = (far - near).try_normalize()?;
+    if !near.is_finite() || !ray.is_finite() {
         return None;
     }
-    let distance = (origin - near).dot(normal) / denominator;
-    let relative = near + ray * distance - origin;
-    let uv = Vec2::new(relative.dot(right), relative.dot(up)) / plane.origin[3] + Vec2::splat(0.5);
-    if distance < 0.0 || !uv.is_finite() || uv.cmplt(Vec2::ZERO).any() || uv.cmpgt(Vec2::ONE).any()
-    {
-        return None;
+    let mut nearest = f32::INFINITY;
+    let a = ray.x * ray.x + ray.z * ray.z;
+    let b = near.x * ray.x + near.z * ray.z;
+    let c = near.x * near.x + near.z * near.z - radius * radius;
+    let discriminant = b * b - a * c;
+    if a > 0.000001 && discriminant >= 0.0 {
+        let root = discriminant.sqrt();
+        for distance in [(-b - root) / a, (-b + root) / a] {
+            let y = near.y + ray.y * distance;
+            if distance >= 0.0 && (0.0..=height).contains(&y) {
+                nearest = nearest.min(distance);
+            }
+        }
     }
-    Some(uv)
+    if ray.y.abs() > 0.000001 {
+        for y in [0.0, height] {
+            let distance = (y - near.y) / ray.y;
+            let point = near + ray * distance;
+            if distance >= 0.0 && point.x * point.x + point.z * point.z <= radius * radius {
+                nearest = nearest.min(distance);
+            }
+        }
+    }
+    nearest.is_finite().then(|| near + ray * nearest)
 }

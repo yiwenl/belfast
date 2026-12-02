@@ -293,13 +293,13 @@ impl ExperimentApp {
 
     #[wasm_bindgen(js_name = setMouseFluid)]
     pub fn set_mouse_fluid(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        if values.len() != 8
+        if values.len() != 11
             || values.iter().any(|value| !value.is_finite())
             || !matches!(values[0], 0.0 | 1.0)
             || values[7].fract() != 0.0
             || !(1.0..=80.0).contains(&values[7])
         {
-            return Err(js_error("Expected eight finite mouse fluid settings, enabled 0/1 and integer pressure steps 1..80"));
+            return Err(js_error("Expected eleven finite mouse fluid settings, enabled 0/1 and integer pressure steps 1..80"));
         }
         self.scene
             .set_mouse_fluid(crate::mouse::MouseFluidSettings {
@@ -307,11 +307,14 @@ impl ExperimentApp {
                 strength: values[1],
                 radius: values[2],
                 influence: values[3],
-                plane_size: values[4],
-                solver: belfast::fluid::FluidSettings {
+                volume_size: values[4],
+                hit_radius: values[9],
+                hit_height: values[10],
+                solver: belfast::fluid3D::FluidSettings {
                     velocity_dissipation: values[5],
                     pressure_dissipation: values[6],
                     pressure_iterations: values[7] as u32,
+                    vorticity: values[8],
                     ..Default::default()
                 },
             })

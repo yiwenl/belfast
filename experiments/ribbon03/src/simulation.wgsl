@@ -6,9 +6,7 @@ struct Particle {
 struct SimulationParams {
     step: vec4<f32>, // dt, previous time, particle/trail speed, mouse fluid influence
     counts: vec4<u32>, // particle count, history length, newest slot, padding
-    plane_origin: vec4<f32>, // xyz center, w full side length
-    plane_right: vec4<f32>,
-    plane_up: vec4<f32>,
+    volume: vec4<f32>, // fixed world-space center, w full side length
 };
 @group(0) @binding(0) var<uniform> simulation: SimulationParams;
 @group(0) @binding(1) var<uniform> filament_params: FilamentParams;
@@ -17,7 +15,7 @@ struct SimulationParams {
 @group(0) @binding(4) var<storage, read> particles_in: array<Particle>;
 @group(0) @binding(5) var<storage, read_write> particles_out: array<Particle>;
 @group(0) @binding(6) var<storage, read_write> history: array<vec4<f32>>;
-@group(0) @binding(7) var<storage, read> fluid_field: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read> fluid3d_field: array<vec4<f32>>;
 
 const FIELD_MIN = vec3<f32>(-8.0, -0.5, -8.0);
 const FIELD_MAX = vec3<f32>(8.0, 20.0, 8.0);
@@ -28,24 +26,12 @@ fn field_index(cell: vec3<u32>) -> u32 {
 
 fn mouse_flow_at(position: vec3<f32>) -> vec3<f32> {
     if (simulation.step.w == 0.0) { return vec3(0.0); }
-    let local = position - simulation.plane_origin.xyz;
-    let uv = vec2(dot(local, simulation.plane_right.xyz), dot(local, simulation.plane_up.xyz))
-        / simulation.plane_origin.w + vec2(0.5);
-    // This is a finite interaction plane; do not repeat the brush outside it.
-    if (any(uv < vec2(0.0)) || any(uv > vec2(1.0))) { return vec3(0.0); }
-    let p = clamp(uv * f32(FLUID_SIZE) - vec2(0.5), vec2(0.0), vec2(f32(FLUID_SIZE - 1u)));
-    let lo = vec2<u32>(floor(p));
-    let hi = min(lo + 1u, vec2(FLUID_SIZE - 1u));
-    let f = fract(p);
-    let a = mix(fluid_field[lo.x + lo.y * FLUID_SIZE].xy,
-        fluid_field[hi.x + lo.y * FLUID_SIZE].xy, f.x);
-    let b = mix(fluid_field[lo.x + hi.y * FLUID_SIZE].xy,
-        fluid_field[hi.x + hi.y * FLUID_SIZE].xy, f.x);
-    let velocity = mix(a, b, f.y);
-    let edge = smoothstep(0.0, 0.05, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-    // Belfast fluid stores UV/second; convert the velocity back into world space.
-    return (simulation.plane_right.xyz * velocity.x + simulation.plane_up.xyz * velocity.y)
-        * (simulation.plane_origin.w * simulation.step.w * edge);
+    let uvw = (position - simulation.volume.xyz) / simulation.volume.w + vec3(0.5);
+    let velocity = fluid3d_sample(uvw, FLUID_SIZE).xyz;
+    let boundary = min(uvw, vec3(1.0) - uvw);
+    let edge = smoothstep(0.0, 0.05, min(boundary.x, min(boundary.y, boundary.z)));
+    // Fluid velocities are UVW/second; trails move in world units/second.
+    return velocity * (simulation.volume.w * simulation.step.w * edge);
 }
 
 @compute @workgroup_size(64)

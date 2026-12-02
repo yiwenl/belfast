@@ -26,7 +26,7 @@ The Tweakpane panel updates the running scene without reloading:
 - **Palette weights:** shows the current background and four palette colors as swatches alongside HEX values, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
 - **Lighting:** PCF shadow strength (0–3×, default 1), affecting trails and the floor.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
-- **Mouse fluid:** enable, mouse force, brush radius, flow influence, plane size, flow/pressure persistence, pressure steps, and a **Clear fluid** button. Ranges and defaults are listed below.
+- **Mouse fluid 3D:** enable, mouse force, brush radius, flow influence, volume size, cylinder hit radius/height, flow/pressure persistence, pressure steps, vorticity, and a **Clear fluid** button. Ranges and defaults are listed below.
 - **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
 - **Post-processing:** overall brightness (0.25–2×, default 1) and contrast (0–2×, default 1), followed by the **DOF** and **SSAO** subfolders. Contrast 1 preserves the current look; lower values soften contrast and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
 - **Post-processing → DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus follows the orbital camera target; turn it off to edit focus distance.
@@ -68,7 +68,7 @@ Replace the IP with the development computer's address and open `https://192.168
 | `web/controls.ts`                | Live filament, mouse fluid, trail, DOF, and SSAO controls.                       |
 | `web/input.ts`                   | Pointer and wheel forwarding in CSS pixels.                                      |
 | `src/input.rs`, `web/kinetic.ts` | Retained optional skeleton input; no camera or tracker starts automatically.     |
-| `src/mouse.rs`                   | Camera-facing plane hit testing and frame-based mouse fluid impulses.            |
+| `src/mouse.rs`                   | Cylinder hit testing and frame-based mouse fluid impulses.                       |
 | `tests/gpu.rs`                   | Native rendering and resize validation.                                          |
 
 Rust owns the particle buffers, camera, and render passes. JavaScript forwards input and frame timestamps without reading particle data back to the CPU. `pkg/` and `dist/` are generated outputs.
@@ -79,26 +79,29 @@ The default uses 4,096 particles and displays 600 history samples per particle b
 
 The frame order is mouse fluid → filament → combined velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
-Mouse interaction uses `belfast::fluid` on a fixed 128×128 grid, with 20 pressure iterations and 0.985 retention per 1/60 second by default. A plane, initially 24×24 world units, sits at the camera's look-at target and always faces the camera. Pointer rays hit that plane; CPU hit testing and GPU sampling share its center and right/up axes. The fluid's UV/second velocity is converted back into world space and added to the filament flow. Like ribbon02, the whole trail keeps deforming; ribbon03 also applies the combined flow to particle heads.
+Mouse interaction uses [`belfast::fluid3D`](../../crates/belfast/src/fluid3d/README.md) on a 64³ grid, with 20 pressure iterations, vorticity confinement strength 2, and 0.985 retention per 1/60 second by default. The cubic volume is fixed in world space at `[0, 8, 0]`, initially 24 world units on each side. Pointer rays hit a closed cylinder along the world Y axis, centered at X/Z zero with its bottom at Y zero. Its default radius is 3.5 and height is 20 world units, approximating the main trail volume. The nearest forward intersection with its side or end caps becomes a spherical force injection inside the fluid volume. The fluid's UVW/second velocity is converted into world space and added to the filament flow, affecting particle heads and the whole trail. Existing flow and the hit cylinder stay in world space when the camera rotates.
 
-The **Mouse fluid** folder starts collapsed and exposes these settings:
+The **Mouse fluid 3D** folder starts collapsed and exposes these settings:
 
-| Control                  | Range    | Default | Step  |
-| ------------------------ | -------- | ------- | ----- |
-| Enabled                  | Off / On | On      | —     |
-| Mouse force              | 0–40     | 5       | 0.5   |
-| Brush radius (UV)        | 0.01–0.3 | 0.08    | 0.005 |
-| Influence ×              | 0–5      | 2.1     | 0.05  |
-| Plane size (world units) | 8–80     | 24      | 1     |
-| Flow persistence         | 0–1      | 0.985   | 0.001 |
-| Pressure persistence     | 0–1      | 0.985   | 0.001 |
-| Pressure steps           | 1–80     | 20      | 1     |
+| Control                   | Range    | Default | Step  |
+| ------------------------- | -------- | ------- | ----- |
+| Enabled                   | Off / On | On      | —     |
+| Mouse force               | 0–40     | 13      | 0.5   |
+| Brush radius (UVW)        | 0.01–0.3 | 0.15    | 0.005 |
+| Influence ×               | 0–5      | 2.1     | 0.05  |
+| Volume size (world units) | 8–80     | 24      | 1     |
+| Hit radius (world units)  | 0.5–12   | 3.5     | 0.1   |
+| Hit height (world units)  | 1–40     | 20      | 0.5   |
+| Flow persistence          | 0–1      | 0.985   | 0.001 |
+| Pressure persistence      | 0–1      | 0.985   | 0.001 |
+| Pressure steps            | 1–80     | 20      | 1     |
+| Vorticity                 | 0–30     | 2       | 0.1   |
 
-Mouse force scales the injected pointer motion; brush radius sets its footprint on the fluid grid. Influence scales how much fluid velocity reaches the particles and trails. Plane size sets both dimensions of the square interaction plane. Both persistence values are the fraction retained per 1/60 second: higher values last longer. Pressure steps controls solver iterations per simulation step.
+Mouse force scales the injected pointer motion; brush radius is a fraction of the volume's side length and sets the spherical brush size. Influence scales how much fluid velocity reaches the particles and trails. Volume size sets the cubic fluid domain's side length. Hit radius and hit height independently resize the pointer cylinder; it is only an interaction surface, not a physical wall or a clamp on trails. Both persistence values are the fraction retained per 1/60 second: higher values last longer. Pressure steps controls solver iterations per simulation step. Vorticity confinement reinforces small swirls lost to numerical smoothing; setting it to zero disables that force.
 
-Turning **Enabled** off immediately stops fluid influence and clears the field. **Clear fluid** clears only the fluid, preserving the particles and filament. Changing plane size also clears the field so existing UV velocities are not remapped onto a different world-space area. Other mouse fluid parameter changes preserve the current field.
+Turning **Enabled** off immediately stops fluid influence and clears the field. **Clear fluid** clears only the fluid, preserving the particles and filament. Changing volume size also clears the field so existing velocities are not remapped onto a different world-space area. Changing hit radius or height preserves the fluid and resets the pointer baseline. Other mouse fluid parameter changes preserve the current field.
 
-The plane has finite bounds, with a soft fade near its edges, and affects nodes at all depths that project onto it. Moving outside the plane does not inject fluid. Camera motion alone creates no mouse impulse: both pointer samples are reprojected using the current camera. Leaving the canvas, camera gestures, resize, and particle-count rebuilds reset the pointer baseline; rebuilding particle buffers also resets the fluid. The 3D velocity grid caches the combined flow so most history nodes do not need to sample the 2D fluid directly.
+Mouse fluid influence fades near the volume's edges and is zero outside it; trail positions remain unclamped. Rays that miss the cylinder, or hits outside the fluid volume, do not inject fluid. Camera motion alone creates no mouse impulse: both pointer samples are reprojected using the current camera. Leaving the canvas, camera gestures, resize, and particle-count rebuilds reset the pointer baseline; rebuilding particle buffers also resets the fluid. The existing 40×64×40 velocity grid caches the combined filament and 3D fluid flow so most history nodes need only one interpolated field lookup.
 
 Enable **Filament → Debug vortex** to overlay the actual moving vortex rings in different colors. The overlay is drawn after post-processing so the rings stay legible through the particles and depth of field.
 
@@ -108,7 +111,7 @@ Enable **Filament → Debug vortex** to overlay the actual moving vortex rings i
 
 The supplied six-column poster reference combines warm paper backgrounds, ink-like dark accents, and localized persimmon orange, vermilion, muted blue-green or bronze. These palettes reinterpret those relationships rather than claim exact sampled or historically standardized colors. Every color can now serve as a background or trail color, allowing the contrast relationships to change.
 
-The original **原色・墨青赭石** colors remain the default. Each new preset follows the corresponding reference column from left to right:
+The default is **朱砂映雪**, with Color 3 (`#D63824`) as the startup background. The original **原色・墨青赭石** palette remains available. Each reference-inspired preset follows the corresponding reference column from left to right:
 
 | Preset   | Color 1   | Color 2   | Color 3   | Color 4   |
 | -------- | --------- | --------- | --------- | --------- |
@@ -119,7 +122,7 @@ The original **原色・墨青赭石** colors remain the default. Each new prese
 | 書卷赭紅 | `#DCCDB0` | `#90725B` | `#963A2C` | `#E8D6A7` |
 | 宮牆杏影 | `#E9DECE` | `#8A9B7E` | `#C45E43` | `#D4A86D` |
 
-Selecting a preset draws its background/floor color uniformly from all four colors. **Reshuffle**, directly below the preset selector, draws the background from the other three colors and rerolls trail color assignments using the current weights. It guarantees a different background within the current palette and preserves the simulation. The startup background remains Color 1 with a fixed trail assignment so fresh profile runs are repeatable. Background selection is independent of trail weights and does not remove the chosen color from the trails.
+Selecting a preset draws its background/floor color uniformly from all four colors. **Reshuffle**, directly below the preset selector, draws the background from the other three colors and rerolls trail color assignments using the current weights. It guarantees a different background within the current palette and preserves the simulation. The startup background is Color 3 with a fixed trail assignment so fresh profile runs are repeatable. Background selection is independent of trail weights and does not remove the chosen color from the trails.
 
 Each trail uses a pseudo-random value derived from its particle/instance index, shifted by a shared random offset on preset selection or **Reshuffle**, to select from the four colors according to their relative weights. Defaults are 10:60:20:10; weights are normalized automatically, so 1:6:2:1 gives the same distribution. A zero weight excludes that color; all four weights at zero fall back to equal 25% shares. The observed counts approximate these ratios rather than enforcing exact quotas. Every segment of a trail shares the same color, with a small seeded brightness variation; movement, stretching and world-space position do not select its color. Assignments stay fixed between reshuffles unless weights are adjusted. Changing weights recolors trails immediately while keeping their per-index values and shared offset stable. Switching presets or reshuffling preserves weights, and adjusting weights preserves the current background.
 
