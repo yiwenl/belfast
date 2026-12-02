@@ -11,7 +11,7 @@ pnpm install
 pnpm --dir experiments/ribbon03 dev
 ```
 
-Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom.
+Open <http://localhost:5184>. Drag to orbit, Shift + drag or middle drag to pan, and scroll to zoom. Camera controls keep the camera at or above the ground (`y = 0`), including during damped motion.
 
 Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at its actual rendering resolution, without the control panel or page overlays.
 

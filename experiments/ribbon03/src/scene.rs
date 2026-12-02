@@ -330,6 +330,7 @@ impl Scene {
         .map_err(|e| e.to_string())?;
         control.snap_yaw(0.35);
         control.snap_pitch(0.2);
+        control.set_min_eye_y(0.0);
         control.update(0.0, &mut camera);
         Ok(Self {
             camera,
