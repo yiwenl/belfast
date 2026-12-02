@@ -139,7 +139,7 @@ impl MouseFlow {
 }
 
 /// Nearest visible surface of a closed Y-axis cylinder, centered at XZ=0 and based at Y=0.
-fn cylinder_hit(inverse: &Mat4, ndc: Vec2, radius: f32, height: f32) -> Option<Vec3> {
+pub(crate) fn cylinder_hit(inverse: &Mat4, ndc: Vec2, radius: f32, height: f32) -> Option<Vec3> {
     let near = inverse.project_point3(ndc.extend(0.0));
     let far = inverse.project_point3(ndc.extend(1.0));
     let ray = (far - near).try_normalize()?;

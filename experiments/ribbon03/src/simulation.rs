@@ -3,8 +3,9 @@ use belfast::{
     fluid3D::{FluidSimulation, FluidSplat, WGSL_FLUID_3D},
     BindGroup, Buffer, BufferUsage, Compute, ComputeOptions, Device, PerspectiveCamera,
 };
+use glam::{Mat4, Vec2, Vec3};
 
-use crate::mouse::{MouseFlow, MouseFluidSettings, FLUID_CENTER};
+use crate::mouse::{cylinder_hit, MouseFlow, MouseFluidSettings, FLUID_CENTER};
 
 pub const PARTICLE_COUNT: u32 = 64 * 64;
 pub const HISTORY_LENGTH: u32 = 600;
@@ -296,6 +297,16 @@ impl Simulation {
     pub(crate) fn clear_fluid(&mut self) {
         self.reset_fluid = true;
         self.mouse_splats.clear();
+    }
+
+    pub(crate) fn center_hit(&self, camera: &PerspectiveCamera) -> Option<Vec3> {
+        let inverse = Mat4::from_cols_array(&camera.view_projection_matrix()).inverse();
+        cylinder_hit(
+            &inverse,
+            Vec2::ZERO,
+            self.mouse_fluid_settings.hit_radius,
+            self.mouse_fluid_settings.hit_height,
+        )
     }
 
     pub(crate) fn prepare_mouse_input(

@@ -537,9 +537,11 @@ impl Scene {
             0,
         );
         let view_matrix = Mat4::from_cols_array(&self.camera.view_matrix());
-        let focus = -view_matrix
-            .transform_point3(Vec3::from_array(self.camera.look_at_target()))
-            .z;
+        let focus_target = self
+            .simulation
+            .center_hit(&self.camera)
+            .unwrap_or_else(|| Vec3::from_array(self.camera.look_at_target()));
+        let focus = -view_matrix.transform_point3(focus_target).z;
         self.post
             .update(device, self.camera.projection_matrix(), focus, self.time);
         {
