@@ -239,8 +239,20 @@ impl ExperimentApp {
     }
 
     #[wasm_bindgen(js_name = setPalette)]
-    pub fn set_palette(&mut self, values: &[f32]) -> Result<(), JsValue> {
-        self.scene.set_palette(values).map_err(js_error)
+    pub fn set_palette(
+        &mut self,
+        values: &[f32],
+        background_index: u32,
+        color_offset: f32,
+    ) -> Result<(), JsValue> {
+        self.scene
+            .set_palette(values, background_index, color_offset)
+            .map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = setColorWeights)]
+    pub fn set_color_weights(&mut self, weights: &[f32]) -> Result<(), JsValue> {
+        self.scene.set_color_weights(weights).map_err(js_error)
     }
 
     #[wasm_bindgen(js_name = pointerDown)]

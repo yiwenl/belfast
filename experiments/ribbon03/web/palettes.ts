@@ -1,4 +1,4 @@
-// Background followed by three colors assigned to whole trails by their fixed index.
+// All four colors can be selected as a background or assigned to whole trails.
 function colors(...hex: number[]) {
   return hex.flatMap((value) => [
     ((value >> 16) & 255) / 255,

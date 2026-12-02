@@ -19,7 +19,9 @@ Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at it
 
 The Tweakpane panel updates the running scene without reloading:
 
-- **Color preset:** the original palette plus six reference-inspired palettes; updates the background/floor and three trail colors without restarting the simulation.
+- **Color preset:** the original palette plus six reference-inspired palettes; selecting a preset randomly picks one of its four colors for the background/floor and reshuffles trail color assignments, without restarting the simulation.
+- **Reshuffle:** redraws the background and trail colors within the current palette and weights, without switching presets or resetting particles.
+- **Palette weights:** shows the current background and four palette colors, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
 - **Lighting:** overall brightness (0.25–2×) and PCF shadow strength (0–3×), both defaulting to 1 to preserve the current look. Shadow strength affects trails and the floor; SSAO remains independently adjustable below.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid:** enable, mouse force, brush radius, flow influence, plane size, flow/pressure persistence, pressure steps, and a **Clear fluid** button. Ranges and defaults are listed below.
@@ -101,20 +103,22 @@ Enable **Filament → Debug vortex** to overlay the actual moving vortex rings i
 
 ## Color presets
 
-The supplied six-column poster reference combines warm paper backgrounds, ink-like dark accents, and localized persimmon orange, vermilion, muted blue-green or bronze. These palettes reinterpret those relationships rather than claim exact sampled or historically standardized colors. Pale backgrounds use darker base trails for readability; the bronze palette reverses that contrast.
+The supplied six-column poster reference combines warm paper backgrounds, ink-like dark accents, and localized persimmon orange, vermilion, muted blue-green or bronze. These palettes reinterpret those relationships rather than claim exact sampled or historically standardized colors. Every color can now serve as a background or trail color, allowing the contrast relationships to change.
 
 The original **原色・墨青赭石** colors remain the default. Each new preset follows the corresponding reference column from left to right:
 
-| Preset   | Background / floor | Base trail | Vortex accent A | Vortex accent B |
-| -------- | ------------------ | ---------- | --------------- | --------------- |
-| 霜柿丹青 | `#E9DEC4`          | `#A7834C`  | `#D94D20`       | `#342A22`       |
-| 青瓷遠山 | `#E1E4D2`          | `#578A8E`  | `#254743`       | `#B8A374`       |
-| 朱砂映雪 | `#EFEDE4`          | `#89938B`  | `#D63824`       | `#302B28`       |
-| 青綠古銅 | `#3E5147`          | `#C2AA70`  | `#4C9C87`       | `#D8BC7C`       |
-| 書卷赭紅 | `#DCCDB0`          | `#90725B`  | `#963A2C`       | `#E8D6A7`       |
-| 宮牆杏影 | `#E9DECE`          | `#8A9B7E`  | `#C45E43`       | `#D4A86D`       |
+| Preset   | Color 1   | Color 2   | Color 3   | Color 4   |
+| -------- | --------- | --------- | --------- | --------- |
+| 霜柿丹青 | `#E9DEC4` | `#A7834C` | `#D94D20` | `#342A22` |
+| 青瓷遠山 | `#E1E4D2` | `#578A8E` | `#254743` | `#B8A374` |
+| 朱砂映雪 | `#EFEDE4` | `#89938B` | `#D63824` | `#302B28` |
+| 青綠古銅 | `#3E5147` | `#C2AA70` | `#4C9C87` | `#D8BC7C` |
+| 書卷赭紅 | `#DCCDB0` | `#90725B` | `#963A2C` | `#E8D6A7` |
+| 宮牆杏影 | `#E9DECE` | `#8A9B7E` | `#C45E43` | `#D4A86D` |
 
-Each trail selects one of the three colors by its fixed particle/instance index modulo three, with a small seeded brightness variation. Every segment of that trail shares the same color; movement, stretching and world-space position do not select its color. The colors are distributed evenly across trails.
+Selecting a preset draws its background/floor color uniformly from all four colors. **Reshuffle**, directly below the preset selector, draws the background from the other three colors and rerolls trail color assignments using the current weights. It guarantees a different background within the current palette and preserves the simulation. The startup background remains Color 1 with a fixed trail assignment so fresh profile runs are repeatable. Background selection is independent of trail weights and does not remove the chosen color from the trails.
+
+Each trail uses a pseudo-random value derived from its particle/instance index, shifted by a shared random offset on preset selection or **Reshuffle**, to select from the four colors according to their relative weights. Defaults are 10:60:20:10; weights are normalized automatically, so 1:6:2:1 gives the same distribution. A zero weight excludes that color; all four weights at zero fall back to equal 25% shares. The observed counts approximate these ratios rather than enforcing exact quotas. Every segment of a trail shares the same color, with a small seeded brightness variation; movement, stretching and world-space position do not select its color. Assignments stay fixed between reshuffles unless weights are adjusted. Changing weights recolors trails immediately while keeping their per-index values and shared offset stable. Switching presets or reshuffling preserves weights, and adjusting weights preserves the current background.
 
 These are shader input colors: lighting, shadows, SSAO, Fuji grading and vignette still shape the displayed colors. Palette selection preserves brightness, shadow strength and all other controls. JPG export captures the active palette; the debug vortex overlay retains its diagnostic colors.
 

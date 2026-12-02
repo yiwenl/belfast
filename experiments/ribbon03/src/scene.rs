@@ -22,6 +22,7 @@ struct SceneUniform {
     light: [f32; 4],
     trail: [f32; 4],
     palette: [[f32; 4]; 4],
+    color_cdf: [f32; 4],
 }
 
 pub struct Scene {
@@ -49,6 +50,9 @@ pub struct Scene {
     trail_thickness: f32,
     shadow_strength: f32,
     palette: [[f32; 4]; 4],
+    background_index: u32,
+    color_offset: f32,
+    color_cdf: [f32; 4],
 }
 
 fn buffer_entry(
@@ -364,6 +368,9 @@ impl Scene {
                 [0.2, 0.45, 0.5, 1.0],
                 [0.75, 0.28, 0.12, 1.0],
             ],
+            background_index: 0,
+            color_offset: 0.0,
+            color_cdf: [0.1, 0.7, 0.9, 1.0],
         })
     }
 
@@ -413,13 +420,24 @@ impl Scene {
         Ok(())
     }
 
-    pub fn set_palette(&mut self, values: &[f32]) -> Result<(), String> {
+    pub fn set_palette(
+        &mut self,
+        values: &[f32],
+        background_index: u32,
+        color_offset: f32,
+    ) -> Result<(), String> {
         if values.len() != 12
             || values
                 .iter()
                 .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
         {
             return Err("Expected twelve finite palette channels between 0 and 1".into());
+        }
+        if background_index >= 4 {
+            return Err("Background color index must be between 0 and 3".into());
+        }
+        if !color_offset.is_finite() || !(0.0..=1.0).contains(&color_offset) {
+            return Err("Color shuffle offset must be between 0 and 1".into());
         }
         self.palette = std::array::from_fn(|color| {
             [
@@ -429,6 +447,30 @@ impl Scene {
                 1.0,
             ]
         });
+        self.background_index = background_index;
+        self.color_offset = color_offset;
+        Ok(())
+    }
+
+    pub fn set_color_weights(&mut self, weights: &[f32]) -> Result<(), String> {
+        if weights.len() != 4
+            || weights
+                .iter()
+                .any(|weight| !weight.is_finite() || !(0.0..=100.0).contains(weight))
+        {
+            return Err("Expected four finite color weights between 0 and 100".into());
+        }
+        let total: f32 = weights.iter().sum();
+        let mut cumulative = 0.0;
+        self.color_cdf = std::array::from_fn(|index| {
+            cumulative += if total > 0.0 {
+                weights[index] / total
+            } else {
+                0.25
+            };
+            cumulative.min(1.0)
+        });
+        self.color_cdf[3] = 1.0;
         Ok(())
     }
 
@@ -483,8 +525,14 @@ impl Scene {
                     self.trail_length,
                 ],
                 light: [8.0, 28.0, 12.0, 1.0],
-                trail: [self.trail_thickness, self.shadow_strength, 0.0, 0.0],
+                trail: [
+                    self.trail_thickness,
+                    self.shadow_strength,
+                    self.background_index as f32,
+                    self.color_offset,
+                ],
                 palette: self.palette,
+                color_cdf: self.color_cdf,
             }],
             0,
         );
@@ -524,15 +572,16 @@ impl Scene {
             );
         }
         {
+            let background = self.palette[self.background_index as usize];
             let colors = [Some(wgpu::RenderPassColorAttachment {
                 view: self.post.color_view(),
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: f64::from(self.palette[0][0]),
-                        g: f64::from(self.palette[0][1]),
-                        b: f64::from(self.palette[0][2]),
+                        r: f64::from(background[0]),
+                        g: f64::from(background[1]),
+                        b: f64::from(background[2]),
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,

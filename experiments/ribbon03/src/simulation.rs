@@ -51,7 +51,8 @@ fn seed_particles_with_count(count: u32) -> Vec<Particle> {
                     0.005 + random01(seed + 2) * 0.015,
                 ],
                 velocity: [0.0; 4],
-                color: [0.84 + shade, 0.78 + shade, 0.67 + shade, 1.0],
+                // Keep one index-derived color sample for every vertex and particle respawn.
+                color: [0.84 + shade, 0.78 + shade, 0.67 + shade, random01(seed + 4)],
             }
         })
         .collect()

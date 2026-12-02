@@ -3,8 +3,9 @@ struct SceneUniform {
     light_projection: mat4x4<f32>,
     counts: vec4<u32>, // particles, history length, newest slot, visible length
     light: vec4<f32>,
-    trail: vec4<f32>, // radius scale, shadow strength
-    palette: array<vec4<f32>, 4>, // background, base trail, accent A, accent B
+    trail: vec4<f32>, // radius scale, shadow strength, background color index, shuffle offset
+    palette: array<vec4<f32>, 4>,
+    color_cdf: vec4<f32>,
 };
 struct Particle {
     pos_size: vec4<f32>,
@@ -57,7 +58,10 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     out.position = scene.view_projection * vec4<f32>(world, 1.);
     out.normal = ring_normal;
     let shade = seeds[particle].color.r - 0.84;
-    out.color = scene.palette[1u + particle % 3u].rgb + vec3(shade);
+    let sample = fract(seeds[particle].color.a + scene.trail.w);
+    let color_index = u32(sample >= scene.color_cdf.x)
+        + u32(sample >= scene.color_cdf.y) + u32(sample >= scene.color_cdf.z);
+    out.color = scene.palette[color_index].rgb + vec3(shade);
     return out;
 }
 @vertex fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> Vertex {
@@ -91,7 +95,7 @@ fn visibility(world: vec3<f32>) -> f32 {
     out.world = vec3<f32>(p.x,-0.04,p.y);
     out.position = scene.view_projection * vec4<f32>(out.world,1.);
     out.normal = vec3<f32>(0.,1.,0.);
-    out.color = scene.palette[0].rgb;
+    out.color = scene.palette[u32(scene.trail.z)].rgb;
     out.skip = 0u;
     return out;
 }

@@ -11,7 +11,22 @@ export function createControls(
   initialCanvasSize: CanvasSize = "1080x1920",
 ) {
   const canvas: { size: CanvasSize } = { size: initialCanvasSize };
-  const palette = { preset: 0 };
+  const palette = { preset: 0, background: 0, backgroundHex: "" };
+  const paletteHex = (index: number) =>
+    `#${COLOR_PRESETS[palette.preset].colors
+      .slice(index * 3, index * 3 + 3)
+      .map((channel) =>
+        Math.round(channel * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+      .toUpperCase()}`;
+  const colorWeights = [10, 60, 20, 10].map((weight, index) => ({
+    color: paletteHex(index),
+    weight,
+  }));
+  palette.backgroundHex = paletteHex(palette.background);
   const filament = {
     originX: 0,
     originY: 0.1,
@@ -107,6 +122,19 @@ export function createControls(
   });
 
   const pane = new Pane({ title: "Ribbon 03", expanded: window.innerWidth > 600 });
+  const applyPalette = (background: number) => {
+    app.setPalette(
+      new Float32Array(COLOR_PRESETS[palette.preset].colors),
+      background,
+      Math.random(),
+    );
+    palette.background = background;
+    palette.backgroundHex = paletteHex(background);
+    colorWeights.forEach((entry, index) => {
+      entry.color = paletteHex(index);
+    });
+    pane.refresh();
+  };
   pane
     .addBinding(canvas, "size", {
       label: "Canvas size",
@@ -123,8 +151,27 @@ export function createControls(
     })
     .on(
       "change",
-      guarded(() => app.setPalette(new Float32Array(COLOR_PRESETS[palette.preset].colors))),
+      guarded(() => applyPalette(Math.floor(Math.random() * 4))),
     );
+
+  pane.addButton({ title: "Reshuffle" }).on(
+    "click",
+    guarded(() => applyPalette((palette.background + 1 + Math.floor(Math.random() * 3)) % 4)),
+  );
+
+  const colors = pane.addFolder({ title: "Palette weights", expanded: false });
+  colors.addBinding(palette, "backgroundHex", { label: "Background", readonly: true });
+  colorWeights.forEach((entry, index) => {
+    colors.addBinding(entry, "color", { label: `Color ${index + 1}`, readonly: true });
+    colors
+      .addBinding(entry, "weight", { label: `Weight ${index + 1}`, min: 0, max: 100, step: 1 })
+      .on(
+        "change",
+        guarded(() =>
+          app.setColorWeights(new Float32Array(colorWeights.map(({ weight }) => weight))),
+        ),
+      );
+  });
 
   const light = pane.addFolder({ title: "Lighting" });
   light.addBinding(lighting, "brightness", {
