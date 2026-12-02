@@ -30,9 +30,9 @@ impl Default for PostSettings {
             dof_enabled: true,
             auto_focus: true,
             focus: 28.0,
-            aperture: 0.022,
-            max_blur: 3.5,
-            contrast: 1.0,
+            aperture: 0.012,
+            max_blur: 5.0,
+            contrast: 1.09,
         }
     }
 }
@@ -364,7 +364,7 @@ impl PostProcess {
         );
         Self {
             settings: PostSettings::default(),
-            brightness: 1.0,
+            brightness: 1.16,
             ao: pipeline("ambient_occlusion", COLOR_FORMAT),
             ao_composite: pipeline("ao_composite", COLOR_FORMAT),
             dof: pipeline("depth_of_field", COLOR_FORMAT),

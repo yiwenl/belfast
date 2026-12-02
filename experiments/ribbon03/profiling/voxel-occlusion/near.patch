@@ -1,0 +1,15 @@
+--- a/experiments/ribbon03/src/voxel-occlusion.wgsl
++++ b/experiments/ribbon03/src/voxel-occlusion.wgsl
+@@ -92,10 +92,9 @@
+     var visibility = 0.0;
+     for (var ray = 0u; ray < 6u; ray += 1u) {
+         let direction = directions[ray];
+-        // Coarse ambient visibility over 0.5, 1 and 2 world units, without local self-occlusion.
++        // Compare the original grid with only 0.5 and 1 world-unit samples.
+         let density = density_at(cell + direction)
+-            + 2.0 * density_at(cell + direction * 2)
+-            + 4.0 * density_at(cell + direction * 4);
++            + 2.0 * density_at(cell + direction * 2);
+         visibility += exp(-density * voxel.min_cell.w * 2.0);
+     }
+     textureStore(voxel_output, cell, vec4(visibility / 6.0, 0.0, 0.0, 1.0));

@@ -13,9 +13,9 @@ const profile =
   profileLabel === null ? undefined : createProfile(canvas, profileLabel || "baseline");
 let app: ExperimentApp | undefined;
 let detachInput: (() => void) | undefined;
-let detachCapture: (() => void) | undefined;
+let detachShortcuts: (() => void) | undefined;
 let controls: ReturnType<typeof createControls> | undefined;
-let canvasSize: CanvasSize = "1080x1920";
+let canvasSize: CanvasSize = profile ? "1080x1920" : "full";
 let animationFrame = 0;
 let disposed = false;
 
@@ -26,7 +26,8 @@ function dispose() {
   fps.dispose();
   profile?.dispose();
   detachInput?.();
-  detachCapture?.();
+  detachShortcuts?.();
+  document.body.classList.remove("gui-hidden");
   controls?.dispose();
   controls = undefined;
   app?.free();
@@ -112,15 +113,48 @@ async function start() {
       }
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === "s") {
+        event.preventDefault();
+        if (event.repeat || pendingJpg || savingJpg) return;
+        pendingJpg = true;
+        // A finished profile needs one redraw to restore WebGPU's canvas texture for capture.
+        if (animationFrame === 0) animationFrame = requestAnimationFrame(frame);
+        return;
+      }
+      if (
+        event.repeat ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        (key !== "f" && key !== "h") ||
+        event
+          .composedPath()
+          .some(
+            (target) =>
+              target instanceof HTMLElement &&
+              (target.isContentEditable || target.matches("input, textarea, select")),
+          )
+      ) {
+        return;
+      }
       event.preventDefault();
-      if (event.repeat || pendingJpg || savingJpg) return;
-      pendingJpg = true;
-      // A finished profile needs one redraw to restore WebGPU's canvas texture for capture.
-      if (animationFrame === 0) animationFrame = requestAnimationFrame(frame);
+      if (key === "h") {
+        document.body.classList.toggle("gui-hidden");
+      } else if (document.fullscreenElement) {
+        void document.exitFullscreen().catch((error: unknown) => {
+          console.warn("Ribbon 03 fullscreen:", error);
+        });
+      } else if (document.fullscreenEnabled) {
+        void document.documentElement.requestFullscreen().catch((error: unknown) => {
+          console.warn("Ribbon 03 fullscreen:", error);
+        });
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    detachCapture = () => window.removeEventListener("keydown", onKeyDown);
+    detachShortcuts = () => window.removeEventListener("keydown", onKeyDown);
     animationFrame = requestAnimationFrame(frame);
   } catch (error) {
     reportError(error);

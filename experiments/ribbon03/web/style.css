@@ -69,6 +69,11 @@ canvas.portrait {
   overflow-y: auto;
 }
 
+body.gui-hidden .tp-dfwv,
+body.gui-hidden #fps {
+  display: none;
+}
+
 /* Read-only palette previews should retain their actual colors. */
 .palette-color-preview .tp-colswv.tp-v-disabled,
 .palette-color-preview input:disabled {

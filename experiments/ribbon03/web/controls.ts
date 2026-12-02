@@ -8,10 +8,10 @@ export function createControls(
   app: ExperimentApp,
   onError: (error: unknown) => void,
   onCanvasSizeChange: (size: CanvasSize) => void,
-  initialCanvasSize: CanvasSize = "1080x1920",
+  initialCanvasSize: CanvasSize = "full",
 ) {
   const canvas: { size: CanvasSize } = { size: initialCanvasSize };
-  const palette = { preset: 3, background: 2, backgroundHex: "" };
+  const palette = { preset: 0, background: 0, backgroundHex: "" };
   const paletteHex = (index: number) =>
     `#${COLOR_PRESETS[palette.preset].colors
       .slice(index * 3, index * 3 + 3)
@@ -53,10 +53,11 @@ export function createControls(
     hitRadius: 3.5,
     hitHeight: 20,
   };
-  const trail = { count: 4096, length: 600, thickness: 1 };
+  const trail = { count: 4352, length: 410, thickness: 1 };
   const motion = { speed: 4.7 };
-  const lighting = { brightness: 1, shadowStrength: 1 };
-  const voxelOcclusion = { enabled: true, strength: 1 };
+  const lighting = { brightness: 1.16, shadowStrength: 1 };
+  const voxelOcclusion = { enabled: true, strength: 1.5 };
+  const voxelDebug = { mode: 0 };
   const post = {
     aoEnabled: true,
     aoIntensity: 1,
@@ -66,9 +67,9 @@ export function createControls(
     dofEnabled: true,
     autoFocus: true,
     focus: 28,
-    aperture: 0.022,
-    maxBlur: 3.5,
-    contrast: 1,
+    aperture: 0.012,
+    maxBlur: 5,
+    contrast: 1.09,
   };
   const guarded = (update: () => void) => () => {
     try {
@@ -115,6 +116,7 @@ export function createControls(
   const applyVoxelOcclusion = guarded(() =>
     app.setVoxelOcclusion(voxelOcclusion.enabled, voxelOcclusion.strength),
   );
+  const applyVoxelDebug = guarded(() => app.setVoxelDebug(voxelDebug.mode));
   const applyPost = guarded(() => {
     app.setPostProcessing(
       new Float32Array([
@@ -203,14 +205,23 @@ export function createControls(
     );
 
   const voxel = light.addFolder({ title: "Voxel occlusion" });
-  voxel.addBinding(voxelOcclusion, "enabled", { label: "Enabled" });
-  voxel.addBinding(voxelOcclusion, "strength", {
-    label: "Strength",
-    min: 0,
-    max: 3,
-    step: 0.01,
-  });
-  voxel.on("change", applyVoxelOcclusion);
+  voxel
+    .addBinding(voxelOcclusion, "enabled", { label: "Enabled" })
+    .on("change", applyVoxelOcclusion);
+  voxel
+    .addBinding(voxelOcclusion, "strength", {
+      label: "Strength",
+      min: 0,
+      max: 3,
+      step: 0.01,
+    })
+    .on("change", applyVoxelOcclusion);
+  voxel
+    .addBinding(voxelDebug, "mode", {
+      label: "Debug view",
+      options: { Normal: 0, "Density voxels": 1, Occlusion: 2 },
+    })
+    .on("change", applyVoxelDebug);
 
   const filaments = pane.addFolder({ title: "Filament", expanded: false });
   filaments.addBinding(debug, "vortex", { label: "Debug vortex" }).on(
@@ -256,12 +267,12 @@ export function createControls(
 
   const trails = pane.addFolder({ title: "Trail" });
   trails
-    .addBinding(trail, "count", { label: "Particle count", min: 128, max: 6400, step: 64 })
+    .addBinding(trail, "count", { label: "Particle count", min: 128, max: 8192, step: 64 })
     .on("change", (event) => {
       if (event.last) applyParticleCount();
     });
   trails
-    .addBinding(trail, "length", { label: "Length (samples)", min: 3, max: 600, step: 1 })
+    .addBinding(trail, "length", { label: "Length (samples)", min: 3, max: 800, step: 1 })
     .on("change", applyTrail);
   trails
     .addBinding(trail, "thickness", { label: "Thickness", min: 0.1, max: 5, step: 0.01 })

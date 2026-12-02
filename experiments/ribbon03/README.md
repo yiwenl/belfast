@@ -15,7 +15,9 @@ Open <http://localhost:5184>. Move the mouse over the canvas to stir the fluid. 
 
 Press **Ctrl/Cmd + S** to download the next rendered canvas frame as a JPG at its actual rendering resolution, without the control panel or page overlays.
 
-**Canvas size** switches between **Full browser** and **1080 × 1920** (the default) without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the 9:16 canvas inside the browser without stretching or cropping. When the viewport is taller than it is wide, the fixed canvas aligns left and Tweakpane sits at the top-right; otherwise the canvas is centered. Both modes are independent of `devicePixelRatio`.
+Press **F** to toggle fullscreen and **H** to hide/show the control panel and FPS meter. These two shortcuts ignore editable fields, modifier chords and held-key repeats; fullscreen requires browser support.
+
+**Canvas size** switches between **Full browser** (the default) and **1080 × 1920** without restarting the simulation. Full browser renders at 1.5× the viewport width and height (subject to GPU texture limits), with CSS filling the browser at 100%. The fixed preset renders at exactly 1080 × 1920 and fits the 9:16 canvas inside the browser without stretching or cropping. When the viewport is taller than it is wide, the fixed canvas aligns left and Tweakpane sits at the top-right; otherwise the canvas is centered. Both modes are independent of `devicePixelRatio`. Profiling starts in the fixed 1080 × 1920 mode for repeatable measurements.
 
 Normal playback shows only the canvas, Tweakpane, and FPS meter. Errors are logged to the browser console.
 
@@ -25,12 +27,13 @@ The Tweakpane panel updates the running scene without reloading:
 - **Reshuffle:** redraws the background and trail colors within the current palette and weights, without switching presets or resetting particles.
 - **Palette weights:** shows the current background and four palette colors as swatches alongside HEX values, and adjusts each trail color's relative weight (0–100; defaults 10:60:20:10).
 - **Lighting:** PCF shadow strength (0–3×, default 1), affecting trails and the floor.
-- **Lighting → Voxel occlusion:** enabled by default, with strength 0–3 (default 1). Adds soft, broad darkening inside dense trail bundles. Toggle it off to compare with the existing PCF and SSAO; strength 0 also bypasses the voxel work. These controls do not restart the simulation.
+- **Lighting → Voxel occlusion:** enabled by default, with strength 0–3 (default 1.5). Adds soft, broad darkening inside dense trail bundles. Toggle it off to compare with the existing PCF and SSAO; strength 0 also bypasses the voxel work when Debug view is Normal. These controls do not restart the simulation.
+- **Lighting → Voxel occlusion → Debug view:** Normal, Density voxels, or Occlusion. Density shows the occupied grid cells as cubes, colored blue → cyan → yellow → red from low to high density. Occlusion shows raw ambient visibility on the trails: white is open, black is occluded. Both debug views bypass PCF, SSAO, DOF, grading and overlays, and keep the voxel data updating even when the effect is disabled or strength is 0. Occlusion displays the field before the strength multiplier, so strength does not change this diagnostic. Switching back to Normal restores the existing appearance settings.
 - **Filament:** origin, ring/core radius, updraft, XZ drift, strength, circulation, and lifetime.
 - **Mouse fluid 3D:** enable, mouse force, brush radius, flow influence, volume size, cylinder hit radius/height, flow/pressure persistence, pressure steps, vorticity, and a **Clear fluid** button. Ranges and defaults are listed below.
-- **Trail:** particle count (128–6,400, default 4,096), newest visible history samples (3–600, default 600), thickness multiplier (0.1–5), and flow speed multiplier (0.25–8, default 4.7).
-- **Post-processing:** overall brightness (0.25–2×, default 1) and contrast (0–2×, default 1), followed by the **DOF** and **SSAO** subfolders. Contrast 1 preserves the current look; lower values soften contrast and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
-- **Post-processing → DOF:** enable, auto focus, manual focus distance, aperture, and maximum blur (default 3.5 px). Auto focus casts a ray through the canvas center and uses the nearest hit on the interaction cylinder (side or end caps), converted to camera-space depth. It updates with the camera and hit radius/height, even when mouse fluid is disabled. A miss falls back to the orbital camera target. Turn auto focus off to use the manual focus distance; the disabled field shows that saved manual value, not the live automatic distance.
+- **Trail:** particle count (128–8,192, default 4,352), newest visible history samples (3–800, default 410), thickness multiplier (0.1–5, default 1), and flow speed multiplier (0.25–8, default 4.7).
+- **Post-processing:** overall brightness (0.25–2×, default 1.16) and contrast (0–2×, default 1.09), followed by the **DOF** and **SSAO** subfolders. Contrast 1 leaves contrast unchanged; lower values soften it and higher values strengthen it. The contrast adjustment shares the existing final pass, without an additional render pass.
+- **Post-processing → DOF:** enable, auto focus, manual focus distance (default 28), aperture (default 0.012), and maximum blur (default 5 px). DOF and auto focus are enabled by default. Auto focus casts a ray through the canvas center and uses the nearest hit on the interaction cylinder (side or end caps), converted to camera-space depth. It updates with the camera and hit radius/height, even when mouse fluid is disabled. A miss falls back to the orbital camera target. Turn auto focus off to use the manual focus distance; the disabled field shows that saved manual value, not the live automatic distance.
 - **Post-processing → SSAO:** enable, intensity, radius, bias, and power (default 0.85).
 
 Most controls apply immediately. Particle count applies when you release the slider or finish editing, rebuilding particle and trail buffers and restarting the simulation. Filament parameters, mouse fluid parameters, flow speed, trail settings, palette, lighting, camera, and post-processing settings are preserved; the fluid field is cleared.
@@ -43,7 +46,7 @@ Each enabled frame rebuilds a 64×96×64 density grid from the visible trail seg
 
 A compute pass estimates coarse ambient visibility in six directions at multiple distances; the trail shader interpolates that 3D field and applies it to its ambient light. The direct diffuse light, PCF shadows, floor shading, SSAO and DOF retain their existing behavior. This is a soft density-based approximation, not volumetric scattering or an additional directional shadow map.
 
-The grid has 0.5-unit cells and covers X/Z −16…16 and Y −4…44. Occlusion fades at the edges and is absent outside; it does not constrain particle motion. Disabling it or setting strength to 0 skips density construction and occlusion compute passes as well as the shader lookup. GPU resources stay allocated so toggling is immediate.
+The grid has 0.5-unit cells and covers X/Z −16…16 and Y −4…44. Occlusion fades at the edges and is absent outside; it does not constrain particle motion. In Normal view, disabling it or setting strength to 0 skips density construction and occlusion compute passes as well as the shader lookup. GPU resources stay allocated so toggling is immediate. Density debug uses a fixed response of `sqrt(1 − exp(−8 × density))` to reveal low-density cells without rescaling each frame, so colors remain comparable as the trails move.
 
 The dev server watches Rust/WGSL in this experiment and `crates/belfast/src`, rebuilds release Wasm, and reloads after successful builds. TypeScript and CSS use Vite hot reload. Restart after Cargo manifest changes.
 
@@ -84,7 +87,7 @@ Rust owns the particle buffers, camera, and render passes. JavaScript forwards i
 
 ## Simulation and appearance
 
-The default uses 4,096 particles and displays 600 history samples per particle by default (600 stored), rendered as three-sided tubes with 598 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
+The default uses 4,352 particles and displays the newest 410 history samples per particle (800 stored), rendered as three-sided tubes with 408 segments. A 40×64×40 velocity grid samples six 12-vertex filaments over X/Z ±8 and Y −0.5–20; both particle heads and old trail nodes follow this field. Trail nodes move freely without a position clamp, sampling the filament directly outside the cached grid. Particles start on `y=0` and respawn there when their lifetime expires, their horizontal radius exceeds 8, or their height leaves −0.2–20. Generation tags prevent old trails connecting to a new spawn.
 
 The frame order is mouse fluid → filament → combined velocity grid → particles → history advection → 2048² PCF shadow → scene → SSAO → DOF → Fuji LUT and vignette → gentle midtone lift (power 0.92). The Fuji lookup comes from `Sketches/experiments/ribbon02/public/assets/lookupFuji.png`, stored as raw RGBA to avoid a runtime decoder. DOF is added for this experiment; ribbon02’s current source did not enable it.
 
@@ -120,7 +123,7 @@ Enable **Filament → Debug vortex** to overlay the actual moving vortex rings i
 
 The supplied six-column poster reference combines warm paper backgrounds, ink-like dark accents, and localized persimmon orange, vermilion, muted blue-green or bronze. These palettes reinterpret those relationships rather than claim exact sampled or historically standardized colors. Every color can now serve as a background or trail color, allowing the contrast relationships to change.
 
-The default is **朱砂映雪**, with Color 3 (`#D63824`) as the startup background. The original **原色・墨青赭石** palette remains available. Each reference-inspired preset follows the corresponding reference column from left to right:
+The default is **原色・墨青赭石**, with Color 1 (`#B8A99D`) as the startup background. Each reference-inspired preset follows the corresponding reference column from left to right:
 
 | Preset   | Color 1   | Color 2   | Color 3   | Color 4   |
 | -------- | --------- | --------- | --------- | --------- |
@@ -131,7 +134,7 @@ The default is **朱砂映雪**, with Color 3 (`#D63824`) as the startup backgro
 | 書卷赭紅 | `#DCCDB0` | `#90725B` | `#963A2C` | `#E8D6A7` |
 | 宮牆杏影 | `#E9DECE` | `#8A9B7E` | `#C45E43` | `#D4A86D` |
 
-Selecting a preset draws its background/floor color uniformly from all four colors. **Reshuffle**, directly below the preset selector, draws the background from the other three colors and rerolls trail color assignments using the current weights. It guarantees a different background within the current palette and preserves the simulation. The startup background is Color 3 with a fixed trail assignment so fresh profile runs are repeatable. Background selection is independent of trail weights and does not remove the chosen color from the trails.
+Selecting a preset draws its background/floor color uniformly from all four colors. **Reshuffle**, directly below the preset selector, draws the background from the other three colors and rerolls trail color assignments using the current weights. It guarantees a different background within the current palette and preserves the simulation. The startup background is Color 1 with a fixed trail assignment so fresh profile runs are repeatable. Background selection is independent of trail weights and does not remove the chosen color from the trails.
 
 Each trail uses a pseudo-random value derived from its particle/instance index, shifted by a shared random offset on preset selection or **Reshuffle**, to select from the four colors according to their relative weights. Defaults are 10:60:20:10; weights are normalized automatically, so 1:6:2:1 gives the same distribution. A zero weight excludes that color; all four weights at zero fall back to equal 25% shares. The observed counts approximate these ratios rather than enforcing exact quotas. Every segment of a trail shares the same color, with a small seeded brightness variation; movement, stretching and world-space position do not select its color. Assignments stay fixed between reshuffles unless weights are adjusted. Changing weights recolors trails immediately while keeping their per-index values and shared offset stable. Switching presets or reshuffling preserves weights, and adjusting weights preserves the current background.
 
@@ -139,10 +142,12 @@ These are shader input colors: lighting, shadows, SSAO, Fuji grading and vignett
 
 ## Profiling
 
-Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, 4,096 particles, 600 history samples, the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time.
+Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode. It uses 1080 × 1920, the current defaults of 4,352 particles and 410 visible history samples (800 stored), the default camera and effects, and a fixed 1/60-second simulation step. After 600 warmup frames it measures 1,800 frame intervals and pauses with JSON results. Average FPS is frames divided by total elapsed time; CPU submission time and six 300-frame batches are included. Keep the page visible and leave controls/camera untouched. Reload for a fresh run; changing visibility or canvas size invalidates a run. Normal playback uses elapsed real time. Historical reports below retain the settings used for their measurements; their FPS values are not baselines for the current captured defaults.
 
 The [optimization log](profiling/README.md) records all ten candidates, acceptance decisions, hardware/measurement conditions, and raw FPS samples.
 
 The [second optimization round](profiling/round-two/README.md) records ten further candidates using the updated visual defaults and the carried 86.6961 FPS acceptance baseline.
 
 For sustained mouse interaction, `?profile=mouse-circle-replay` runs 600 warmup frames, 1,800 frames of a circular pointer path, then 600 recovery frames. `?profile=mouse-idle-control` provides the same timeline without pointer injection. Both report per-phase and 300-frame batch FPS/CPU measurements; manual pointer input is detached during these runs. The [mouse interaction investigation](profiling/mouse-interaction/README.md) records the rendering bottleneck and the early-clipping fix.
+
+The [voxel occlusion comparison](profiling/voxel-occlusion/README.md) records the original grid, a coarser grid and shorter-distance sampling at the earlier 4,096-particle, 600-visible-sample defaults. Both candidates were reverted; the original 64×96×64 grid and 0.5/1/2-unit sampling remain in use.

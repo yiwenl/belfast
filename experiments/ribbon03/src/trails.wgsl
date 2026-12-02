@@ -28,16 +28,20 @@ struct VoxelRenderParams {
 @group(3) @binding(1) var voxel_visibility_map: texture_3d<f32>;
 @group(3) @binding(2) var voxel_visibility_sampler: sampler;
 
-fn voxel_visibility(world: vec3<f32>) -> f32 {
-    if (voxel_render.effect.x <= 0.0) { return 1.0; }
+fn voxel_sample(world: vec3<f32>) -> vec2<f32> {
     let extent = vec3<f32>(voxel_render.dimensions.xyz) * voxel_render.min_cell.w;
     let relative = world - voxel_render.min_cell.xyz;
-    if (any(relative < vec3(0.0)) || any(relative >= extent)) { return 1.0; }
+    if (any(relative < vec3(0.0)) || any(relative >= extent)) { return vec2(1.0, 0.0); }
     let visibility = textureSampleLevel(voxel_visibility_map, voxel_visibility_sampler,
         relative / extent, 0.0).r;
     let edge = min(relative, extent - relative);
     let fade = smoothstep(0.0, 2.0, min(edge.x, min(edge.y, edge.z)));
-    return mix(1.0, pow(clamp(visibility, 0.12, 1.0), voxel_render.effect.x), fade);
+    return vec2(visibility, fade);
+}
+fn voxel_visibility(world: vec3<f32>) -> f32 {
+    if (voxel_render.effect.x <= 0.0) { return 1.0; }
+    let sample = voxel_sample(world);
+    return mix(1.0, pow(clamp(sample.x, 0.12, 1.0), voxel_render.effect.x), sample.y);
 }
 
 struct Vertex {
@@ -109,6 +113,12 @@ fn visibility(world: vec3<f32>) -> f32 {
     let shadow = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
     let shade = mix(vec3<f32>(1.), shadow, scene.trail.y);
     return vec4<f32>(in.color * (0.78*voxel_visibility(in.world)+0.22*diffuse) * shade,1.);
+}
+@fragment fn fs_voxel_debug(in: Vertex) -> @location(0) vec4<f32> {
+    if (in.skip != 0u) { discard; }
+    let sample = voxel_sample(in.world);
+    let visibility = mix(1.0, sample.x, sample.y);
+    return vec4(vec3(visibility), 1.0);
 }
 @vertex fn vs_floor(@builtin(vertex_index) index: u32) -> Vertex {
     let corners = array<vec2<f32>,6>(vec2<f32>(-1.,-1.),vec2<f32>(1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,-1.),vec2<f32>(1.,1.),vec2<f32>(-1.,1.));

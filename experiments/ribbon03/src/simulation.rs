@@ -7,8 +7,9 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::mouse::{cylinder_hit, MouseFlow, MouseFluidSettings, FLUID_CENTER};
 
-pub const PARTICLE_COUNT: u32 = 64 * 64;
-pub const HISTORY_LENGTH: u32 = 600;
+pub const PARTICLE_COUNT: u32 = 4352;
+pub const HISTORY_LENGTH: u32 = 800;
+const HISTORY_WORKGROUP_SIZE: u32 = 128;
 const FIELD_SIZE: [u32; 3] = [40, 64, 40];
 const FLUID_SIZE: u32 = 64;
 
@@ -84,7 +85,7 @@ fn next_slot(slot: u32) -> u32 {
 
 fn shader_source() -> String {
     format!(
-        "const FIELD_SIZE: vec3<u32> = vec3<u32>({}u, {}u, {}u);\nconst FLUID_SIZE: u32 = {FLUID_SIZE}u;\n{WGSL_FILAMENT}\n{WGSL_FLUID_3D}\n{}",
+        "const FIELD_SIZE: vec3<u32> = vec3<u32>({}u, {}u, {}u);\nconst FLUID_SIZE: u32 = {FLUID_SIZE}u;\nconst HISTORY_WORKGROUP_SIZE: u32 = {HISTORY_WORKGROUP_SIZE}u;\n{WGSL_FILAMENT}\n{WGSL_FLUID_3D}\n{}",
         FIELD_SIZE[0],
         FIELD_SIZE[1],
         FIELD_SIZE[2],
@@ -129,14 +130,14 @@ impl Simulation {
     }
 
     fn with_particle_count(device: &Device, particle_count: u32) -> Result<Self, String> {
-        if !(128..=6400).contains(&particle_count) {
-            return Err("Particle count must be between 128 and 6400".into());
+        if !(128..=8192).contains(&particle_count) {
+            return Err("Particle count must be between 128 and 8192".into());
         }
         let limits = device.gpu().limits();
         let history_bytes = u64::from(particle_count * HISTORY_LENGTH) * 16;
         if history_bytes > limits.max_storage_buffer_binding_size
             || history_bytes > limits.max_buffer_size
-            || (particle_count * HISTORY_LENGTH).div_ceil(64)
+            || (particle_count * HISTORY_LENGTH).div_ceil(HISTORY_WORKGROUP_SIZE)
                 > limits.max_compute_workgroups_per_dimension
         {
             return Err("Ribbon history exceeds GPU storage or dispatch limits".into());
@@ -395,7 +396,11 @@ impl Simulation {
         self.history_step.run(
             encoder,
             Some(&self.history_bindings[self.current]),
-            [(self.particle_count * HISTORY_LENGTH).div_ceil(64), 1, 1],
+            [
+                (self.particle_count * HISTORY_LENGTH).div_ceil(HISTORY_WORKGROUP_SIZE),
+                1,
+                1,
+            ],
             Some("RibbonHistoryAdvection"),
         );
         self.write_slot = slot;

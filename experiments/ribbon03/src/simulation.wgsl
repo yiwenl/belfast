@@ -94,7 +94,7 @@ fn update_particles(@builtin(global_invocation_id) id: vec3<u32>) {
     particles_out[id.x] = particle;
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(HISTORY_WORKGROUP_SIZE)
 fn update_history(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= simulation.counts.x * simulation.counts.y) { return; }
     let particle_index = id.x / simulation.counts.y;

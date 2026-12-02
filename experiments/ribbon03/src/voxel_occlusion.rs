@@ -19,6 +19,7 @@ struct Params {
 pub struct VoxelOcclusion {
     enabled: bool,
     strength: f32,
+    debug_mode: u32,
     params: Buffer,
     density: Buffer,
     splat: Compute,
@@ -176,7 +177,8 @@ impl VoxelOcclusion {
         });
         Self {
             enabled: true,
-            strength: 1.0,
+            strength: 1.5,
+            debug_mode: 0,
             params,
             density,
             splat,
@@ -200,6 +202,30 @@ impl VoxelOcclusion {
         self.enabled = enabled;
         self.strength = strength;
         Ok(())
+    }
+
+    pub fn set_debug(&mut self, mode: u32) -> Result<(), String> {
+        if mode > 2 {
+            return Err("Voxel debug mode must be 0 (normal), 1 (density) or 2 (occlusion)".into());
+        }
+        self.debug_mode = mode;
+        Ok(())
+    }
+
+    pub fn debug_mode(&self) -> u32 {
+        self.debug_mode
+    }
+
+    pub fn params(&self) -> &Buffer {
+        &self.params
+    }
+
+    pub fn density(&self) -> &Buffer {
+        &self.density
+    }
+
+    pub fn cell_count(&self) -> u32 {
+        GRID_SIZE.iter().product()
     }
 
     pub fn encode(
@@ -226,7 +252,7 @@ impl VoxelOcclusion {
             }],
             0,
         );
-        if strength == 0.0 {
+        if strength == 0.0 && self.debug_mode == 0 {
             return;
         }
         encoder.clear_buffer(self.density.gpu(), 0, None);

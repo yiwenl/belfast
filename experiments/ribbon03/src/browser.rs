@@ -246,6 +246,11 @@ impl ExperimentApp {
             .map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setVoxelDebug)]
+    pub fn set_voxel_debug(&mut self, mode: u32) -> Result<(), JsValue> {
+        self.scene.set_voxel_debug(mode).map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = setPalette)]
     pub fn set_palette(
         &mut self,

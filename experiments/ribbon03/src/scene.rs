@@ -11,6 +11,7 @@ use crate::{
     post::{PostProcess, PostSettings, COLOR_FORMAT},
     simulation::{Simulation, HISTORY_LENGTH},
     vortex_debug::VortexDebug,
+    voxel_debug::VoxelDebug,
     voxel_occlusion::VoxelOcclusion,
 };
 
@@ -35,6 +36,8 @@ pub struct Scene {
     post: PostProcess,
     vortex_debug: VortexDebug,
     voxel_occlusion: VoxelOcclusion,
+    voxel_debug: VoxelDebug,
+    occlusion_debug: wgpu::RenderPipeline,
     pub show_vortex: bool,
     uniform: Buffer,
     trail_indices: Buffer,
@@ -103,9 +106,10 @@ fn pipeline(
     vertex: &str,
     fragment: &str,
     shadow: bool,
+    color_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let targets = [Some(wgpu::ColorTargetState {
-        format: COLOR_FORMAT,
+        format: color_format,
         blend: None,
         write_mask: wgpu::ColorWrites::ALL,
     })];
@@ -179,6 +183,7 @@ impl Scene {
             "RibbonScene",
         );
         let vortex_debug = VortexDebug::new(device, &uniform, simulation.filaments())?;
+        let voxel_debug = VoxelDebug::new(device, &uniform, &voxel_occlusion)?;
         let camera_layout =
             device
                 .gpu()
@@ -310,7 +315,10 @@ impl Scene {
                 label: Some("RibbonTrails"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
-        let trails = pipeline(device, &shader, &render_layout, "vs_main", "fs_main", false);
+        let trails = pipeline(device, &shader, &render_layout, "vs_main", "fs_main", false, COLOR_FORMAT);
+        let occlusion_debug = pipeline(
+            device, &shader, &render_layout, "vs_main", "fs_voxel_debug", false, device.format(),
+        );
         let floor = pipeline(
             device,
             &shader,
@@ -318,6 +326,7 @@ impl Scene {
             "vs_floor",
             "fs_floor",
             false,
+            COLOR_FORMAT,
         );
         let shadow = pipeline(
             device,
@@ -326,6 +335,7 @@ impl Scene {
             "vs_shadow",
             "fs_shadow",
             true,
+            COLOR_FORMAT,
         );
         let mut light = OrthographicCamera::new(-16.0, 16.0, -16.0, 16.0, 0.1, 60.0);
         light.look_at([8.0, 28.0, 12.0], [0.0, 8.0, 0.0]);
@@ -351,6 +361,8 @@ impl Scene {
             post,
             vortex_debug,
             voxel_occlusion,
+            voxel_debug,
+            occlusion_debug,
             show_vortex: false,
             uniform,
             trail_indices,
@@ -364,16 +376,16 @@ impl Scene {
             light,
             dt: 0.0,
             time: 0.0,
-            trail_length: 600,
+            trail_length: 410,
             trail_thickness: 1.0,
             shadow_strength: 1.0,
             palette: [
-                [239.0 / 255.0, 237.0 / 255.0, 228.0 / 255.0, 1.0],
-                [137.0 / 255.0, 147.0 / 255.0, 139.0 / 255.0, 1.0],
-                [214.0 / 255.0, 56.0 / 255.0, 36.0 / 255.0, 1.0],
-                [48.0 / 255.0, 43.0 / 255.0, 40.0 / 255.0, 1.0],
+                [0.72, 0.664, 0.616, 1.0],
+                [0.84, 0.78, 0.67, 1.0],
+                [0.2, 0.45, 0.5, 1.0],
+                [0.75, 0.28, 0.12, 1.0],
             ],
-            background_index: 2,
+            background_index: 0,
             color_offset: 0.0,
             color_cdf: [0.1, 0.7, 0.9, 1.0],
         })
@@ -428,6 +440,10 @@ impl Scene {
 
     pub fn set_voxel_occlusion(&mut self, enabled: bool, strength: f32) -> Result<(), String> {
         self.voxel_occlusion.set_settings(enabled, strength)
+    }
+
+    pub fn set_voxel_debug(&mut self, mode: u32) -> Result<(), String> {
+        self.voxel_occlusion.set_debug(mode)
     }
 
     pub fn set_palette(
@@ -553,6 +569,47 @@ impl Scene {
             }],
             0,
         );
+        if self.voxel_occlusion.debug_mode() != 0 {
+            // Draw diagnostics directly so lighting, SSAO, DOF and grading cannot alter the data.
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("RibbonVoxelDebugPass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: self.post.depth_view(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if self.voxel_occlusion.debug_mode() == 1 {
+                    self.voxel_debug.draw(&mut pass);
+                } else {
+                    pass.set_pipeline(&self.occlusion_debug);
+                    pass.set_bind_group(0, &self.camera_group, &[]);
+                    pass.set_bind_group(1, &self.history_group, &[]);
+                    pass.set_bind_group(2, &self.shadow_group, &[]);
+                    pass.set_bind_group(3, self.voxel_occlusion.bind_group(), &[]);
+                    pass.set_index_buffer(self.trail_indices.gpu().slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..(self.trail_length - 2) * 18, 0, 0..self.simulation.particle_count());
+                }
+            }
+            device.queue().submit([encoder.finish()]);
+            return Ok(());
+        }
         let view_matrix = Mat4::from_cols_array(&self.camera.view_matrix());
         let focus_target = self
             .simulation
