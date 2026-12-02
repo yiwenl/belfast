@@ -38,6 +38,13 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     let a = node(particle, segment);
     let b = node(particle, segment + 1u);
     let c = node(particle, segment + 2u);
+    var out: Vertex;
+    out.skip = select(0u, 1u, a.w != b.w || b.w != c.w || distance(a.xyz,b.xyz) > 0.5);
+    if (out.skip != 0u) {
+        // Skip entire segments before rasterization, including their shadow geometry.
+        out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+    }
     let current = select(a.xyz, b.xyz, next_node == 1u);
     let tangent = safe_normalize(select(b.xyz-a.xyz, c.xyz-b.xyz, next_node == 1u), vec3<f32>(0.,1.,0.));
     let helper = select(vec3<f32>(0.,1.,0.), vec3<f32>(1.,0.,0.), abs(tangent.y) > 0.92);
@@ -46,13 +53,11 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     let angle = f32(side) * 2.0943951;
     let ring_normal = normal * cos(angle) + binormal * sin(angle);
     let world = current + ring_normal * seeds[particle].pos_size.w * scene.trail.x;
-    var out: Vertex;
     out.world = world;
     out.position = scene.view_projection * vec4<f32>(world, 1.);
     out.normal = ring_normal;
     let shade = seeds[particle].color.r - 0.84;
     out.color = scene.palette[1u + particle % 3u].rgb + vec3(shade);
-    out.skip = select(0u, 1u, a.w != b.w || b.w != c.w || distance(a.xyz,b.xyz) > 0.5);
     return out;
 }
 @vertex fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> Vertex {
@@ -60,7 +65,9 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
 }
 @vertex fn vs_shadow(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> Vertex {
     var out = trail_vertex(vertex, particle);
-    out.position = scene.light_projection * vec4<f32>(out.world,1.);
+    if (out.skip == 0u) {
+        out.position = scene.light_projection * vec4<f32>(out.world,1.);
+    }
     return out;
 }
 @fragment fn fs_shadow(in: Vertex) {

@@ -81,9 +81,9 @@ The **Mouse fluid** folder starts collapsed and exposes these settings:
 | Control                  | Range    | Default | Step  |
 | ------------------------ | -------- | ------- | ----- |
 | Enabled                  | Off / On | On      | —     |
-| Mouse force              | 0–40     | 12      | 0.5   |
+| Mouse force              | 0–40     | 5       | 0.5   |
 | Brush radius (UV)        | 0.01–0.3 | 0.08    | 0.005 |
-| Influence ×              | 0–5      | 1       | 0.05  |
+| Influence ×              | 0–5      | 2.1     | 0.05  |
 | Plane size (world units) | 8–80     | 24      | 1     |
 | Flow persistence         | 0–1      | 0.985   | 0.001 |
 | Pressure persistence     | 0–1      | 0.985   | 0.001 |
@@ -125,3 +125,5 @@ Open `http://localhost:5184/?profile=baseline` for the repeatable profiling mode
 The [optimization log](profiling/README.md) records all ten candidates, acceptance decisions, hardware/measurement conditions, and raw FPS samples.
 
 The [second optimization round](profiling/round-two/README.md) records ten further candidates using the updated visual defaults and the carried 86.6961 FPS acceptance baseline.
+
+For sustained mouse interaction, `?profile=mouse-circle-replay` runs 600 warmup frames, 1,800 frames of a circular pointer path, then 600 recovery frames. `?profile=mouse-idle-control` provides the same timeline without pointer injection. Both report per-phase and 300-frame batch FPS/CPU measurements; manual pointer input is detached during these runs. The [mouse interaction investigation](profiling/mouse-interaction/README.md) records the rendering bottleneck and the early-clipping fix.

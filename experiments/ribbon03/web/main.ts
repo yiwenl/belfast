@@ -64,7 +64,9 @@ async function start() {
       return;
     }
     app = created;
-    detachInput = bindOrbitInput(canvas, created);
+    if (!profileLabel?.startsWith("mouse-circle") && !profileLabel?.startsWith("mouse-idle")) {
+      detachInput = bindOrbitInput(canvas, created);
+    }
     canvas.classList.toggle("portrait", canvasSize === "1080x1920");
     controls = createControls(
       created,
@@ -91,6 +93,7 @@ async function start() {
           created.resize(canvas.clientWidth, canvas.clientHeight, 1.5);
         }
         // Use the current clock so input received earlier in this RAF is not dated in the future.
+        profile?.input(created);
         created.frame(profile?.timestamp() ?? performance.now());
         if (pendingJpg) {
           pendingJpg = false;

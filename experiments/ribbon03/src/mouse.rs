@@ -20,9 +20,9 @@ impl Default for MouseFluidSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            strength: 12.0,
+            strength: 5.0,
             radius: 0.08,
-            influence: 1.0,
+            influence: 2.1,
             plane_size: PLANE_SIZE,
             solver: FluidSettings::default(),
         }

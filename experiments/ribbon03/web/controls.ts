@@ -27,9 +27,9 @@ export function createControls(
   const debug = { vortex: false };
   const mouseFluid = {
     enabled: true,
-    mouseStrength: 12,
+    mouseStrength: 5,
     brushRadius: 0.08,
-    influence: 1,
+    influence: 2.1,
     planeSize: 24,
     velocityRetention: 0.985,
     pressureRetention: 0.985,
