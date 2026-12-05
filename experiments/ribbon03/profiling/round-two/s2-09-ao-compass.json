@@ -1,0 +1,28 @@
+{
+  "label": "s2-09-ao-compass",
+  "round": 9,
+  "candidate": "Shared SSAO direction rotation",
+  "averageFps": 85.1055781978421,
+  "meanFrameMs": 11.75011111111111,
+  "p95FrameMs": 17.200000000000728,
+  "meanCpuSubmitMs": 0.41400000055631003,
+  "batchFps": [
+    86.74782407541275, 86.21185125581931, 85.01955449753447, 83.80824673147832, 84.61191335740075,
+    84.30992327796983
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -1.5905410671192897,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

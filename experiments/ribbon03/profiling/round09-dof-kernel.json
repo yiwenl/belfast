@@ -1,0 +1,24 @@
+{
+  "label": "round09-dof-kernel",
+  "round": 9,
+  "candidate": "Precomputed 32-tap DOF kernel",
+  "averageFps": 86.20854805647619,
+  "meanFrameMs": 11.599777777777778,
+  "p95FrameMs": 17.0,
+  "meanCpuSubmitMs": 0.08622222271230486,
+  "batchFps": [
+    88.44339622641509, 87.39985433357612, 86.41299651467584, 88.56611460455223, 87.26511140845892,
+    79.8233243753825
+  ],
+  "baselineFps": 87.78860503906591,
+  "deltaFps": -1.5800569825897242,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

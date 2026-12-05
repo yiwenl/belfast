@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-02",
+  "historyCapacity": 800,
+  "conditions": {
+    "strength": 1,
+    "debug": "Normal",
+    "pcf": true,
+    "ssao": true,
+    "dof": true,
+    "mouseInteraction": false
+  },
+  "sequence": [
+    "voxel-baseline-1",
+    "voxel-coarse-1",
+    "voxel-near-1",
+    "voxel-near-2",
+    "voxel-coarse-2",
+    "voxel-baseline-2"
+  ],
+  "aggregates": [
+    {
+      "name": "baseline",
+      "averageFps": 53.56672554046594,
+      "meanFrameMs": 18.668305555555555,
+      "runFps": [53.61020023409788, 53.52332130049777],
+      "meanCpuSubmitMs": 0.2225555544760492,
+      "deltaFps": 0,
+      "deltaPercent": 0
+    },
+    {
+      "name": "coarse",
+      "averageFps": 50.20185328508377,
+      "meanFrameMs": 19.919583333333335,
+      "runFps": [50.16177171377693, 50.24199896166536],
+      "meanCpuSubmitMs": 0.21408333311478298,
+      "deltaFps": -3.364872255382167,
+      "deltaPercent": -6.281646341888569
+    },
+    {
+      "name": "near",
+      "averageFps": 53.17208406506491,
+      "meanFrameMs": 18.80686111111111,
+      "runFps": [53.32559124749295, 53.01945814113779],
+      "meanCpuSubmitMs": 0.22047222276528677,
+      "deltaFps": -0.39464147540103056,
+      "deltaPercent": -0.7367287647681686
+    }
+  ],
+  "runs": [
+    {
+      "label": "voxel-baseline-1",
+      "averageFps": 53.61020023409788,
+      "meanFrameMs": 18.653166666666664,
+      "p95FrameMs": 49.900000000001455,
+      "meanCpuSubmitMs": 0.21488888773653242,
+      "batchFps": [
+        54.7375335267393, 53.937432578209275, 52.022820677337116, 55.13185702471741,
+        53.286914510026875, 52.6787125322657
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "label": "voxel-coarse-1",
+      "averageFps": 50.16177171377693,
+      "meanFrameMs": 19.9355,
+      "p95FrameMs": 50.099999999998545,
+      "meanCpuSubmitMs": 0.21011111166742114,
+      "batchFps": [
+        46.01721043670333, 49.19887826557554, 49.54910316123279, 49.43235182652542,
+        53.399786400854396, 54.294711695080885
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "label": "voxel-near-1",
+      "averageFps": 53.32559124749295,
+      "meanFrameMs": 18.75272222222222,
+      "p95FrameMs": 49.80000000000291,
+      "meanCpuSubmitMs": 0.23194444510671827,
+      "batchFps": [
+        55.20591807441757, 54.46425329508732, 51.880674448767834, 53.40358872116207,
+        52.79366476022877, 52.35693467599782
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "label": "voxel-near-2",
+      "averageFps": 53.01945814113779,
+      "meanFrameMs": 18.861,
+      "p95FrameMs": 50,
+      "meanCpuSubmitMs": 0.20900000042385525,
+      "batchFps": [
+        52.81969118087222, 53.46164127238706, 52.46956765076257, 54.04918475812986,
+        52.647280767948374, 52.703699799725904
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "label": "voxel-coarse-2",
+      "averageFps": 50.24199896166536,
+      "meanFrameMs": 19.903666666666666,
+      "p95FrameMs": 50.400000000001455,
+      "meanCpuSubmitMs": 0.21805555456214482,
+      "batchFps": [
+        47.135719448197854, 49.03883876029814, 49.49269982677555, 50.178132369913214,
+        53.169806639136496, 52.98574683410161
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "label": "voxel-baseline-2",
+      "averageFps": 53.52332130049777,
+      "meanFrameMs": 18.683444444444444,
+      "p95FrameMs": 50,
+      "meanCpuSubmitMs": 0.230222221215566,
+      "batchFps": [
+        54.09011413014082, 55.7672646156706, 52.66946400042134, 53.25948018747338,
+        53.08982798895729, 52.40266205523246
+      ],
+      "frames": 1800,
+      "warmupFrames": 600,
+      "simulationStep": "1/60 s",
+      "canvas": [1080, 1920],
+      "particles": 4096,
+      "trailLength": 600,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    }
+  ]
+}

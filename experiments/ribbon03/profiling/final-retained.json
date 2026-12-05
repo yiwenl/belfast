@@ -1,0 +1,24 @@
+{
+  "label": "final-retained",
+  "round": 8,
+  "candidate": "Scalar view-depth reconstruction",
+  "averageFps": 85.79926784624773,
+  "meanFrameMs": 11.65511111111111,
+  "p95FrameMs": 17.100000000000364,
+  "meanCpuSubmitMs": 0.31016666650772096,
+  "batchFps": [
+    85.00269175190545, 87.5886835420864, 85.31210009953078, 86.43540394145444, 86.12275363150941,
+    84.40955516164433
+  ],
+  "baselineFps": 87.78860503906591,
+  "deltaFps": -1.9893371928181836,
+  "decision": "FINAL_VERIFICATION",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

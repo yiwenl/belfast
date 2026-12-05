@@ -49,6 +49,8 @@ The minimal courtyard experiment lives in [`experiments/courtyard02`](experiment
 
 Reusable GPU vortex rings are available through [`belfast::filament`](crates/belfast/src/filament/README.md), with settings, a stable field buffer and WGSL velocity sampling, alongside `belfast::fluid`.
 
+[`belfast::fluid3D`](crates/belfast/src/fluid3d/README.md) provides a volumetric stable-fluid solver with spherical force injection, vorticity confinement, and pressure projection. Its settings, stable field buffer, and stepping follow the 2D `belfast::fluid` API; `add_force(position, radius, strength)` queues a 3D velocity impulse. Ribbon 03 uses a 64³ volume for mouse interaction.
+
 ```
 crates/belfast          Native wgpu engine
 crates/belfast-wasm     wasm-bindgen facade

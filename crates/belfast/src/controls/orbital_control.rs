@@ -67,6 +67,7 @@ pub struct OrbitalControl {
     pitch: f32,
     target_pitch: f32,
     min_pitch: f32,
+    min_eye_y: Option<f32>,
     min_radius: f32,
     max_radius: f32,
     rotate_sensitivity: f32,
@@ -93,6 +94,7 @@ impl OrbitalControl {
             pitch: 0.0,
             target_pitch: 0.0,
             min_pitch: -PITCH_LIMIT as f32,
+            min_eye_y: None,
             min_radius: options.min_radius,
             max_radius: options.max_radius,
             rotate_sensitivity: options.rotate_sensitivity,
@@ -196,7 +198,16 @@ impl OrbitalControl {
                         + camera_up[index] * vertical_displacement * scale
                 });
 
-                if let Some(candidate) = vec3_from_f64(candidate) {
+                if let Some(mut candidate) = vec3_from_f64(candidate) {
+                    if let Some(min_y) = self.min_eye_y {
+                        let offset = eye_from_pose(
+                            Vec3::ZERO,
+                            self.target_radius,
+                            self.target_yaw,
+                            self.target_pitch,
+                        );
+                        candidate.y = candidate.y.max(min_y - offset.y);
+                    }
                     self.target_center = candidate;
                 }
             }
@@ -228,6 +239,14 @@ impl OrbitalControl {
     }
 
     pub fn update(&mut self, delta_seconds: f32, camera: &mut PerspectiveCamera) -> bool {
+        if let Some(min_y) = self.min_eye_y {
+            constrain_eye_height(
+                &mut self.target_center,
+                self.target_radius,
+                &mut self.target_pitch,
+                min_y,
+            );
+        }
         let interpolation = response(self.damping, delta_seconds);
         let previous_center = self.center;
         let previous_radius = self.radius;
@@ -261,6 +280,10 @@ impl OrbitalControl {
             self.target_pitch,
         );
 
+        if let Some(min_y) = self.min_eye_y {
+            // Interpolating two valid orbit poses can still dip below the floor.
+            constrain_eye_height(&mut self.center, self.radius, &mut self.pitch, min_y);
+        }
         camera.look_at(self.eye(), self.center());
 
         self.center != previous_center
@@ -339,6 +362,13 @@ impl OrbitalControl {
             self.min_pitch = min_pitch;
             self.pitch = self.pitch.max(min_pitch);
             self.target_pitch = self.target_pitch.max(min_pitch);
+        }
+    }
+
+    /// Keep the camera at or above this world-space Y on every update.
+    pub fn set_min_eye_y(&mut self, min_y: f32) {
+        if min_y.is_finite() {
+            self.min_eye_y = Some(min_y);
         }
     }
 
@@ -427,6 +457,16 @@ fn eye_from_pose(center: Vec3, radius: f32, yaw: f32, pitch: f32) -> Vec3 {
             vertical_radius,
             yaw.cos() * horizontal_radius,
         )
+}
+
+fn constrain_eye_height(center: &mut Vec3, radius: f32, pitch: &mut f32, min_y: f32) {
+    let minimum_pitch = ((min_y as f64 - center.y as f64) / radius as f64)
+        .clamp(-1.0, 1.0)
+        .asin();
+    *pitch = pitch.max(clamp_pitch(minimum_pitch));
+    // Cover the pitch limit and floating-point rounding at the ground boundary.
+    let offset = eye_from_pose(Vec3::ZERO, radius, 0.0, *pitch);
+    center.y = center.y.max(min_y - offset.y);
 }
 
 fn response(damping: f32, delta_seconds: f32) -> f32 {

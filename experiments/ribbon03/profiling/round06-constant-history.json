@@ -1,0 +1,24 @@
+{
+  "label": "round06-constant-history",
+  "round": 6,
+  "candidate": "Compile-time history indexing",
+  "averageFps": 84.50466184051153,
+  "meanFrameMs": 11.833666666666668,
+  "p95FrameMs": 17.600000000000364,
+  "meanCpuSubmitMs": 0.1493333336379793,
+  "batchFps": [
+    83.14855875831486, 86.10545047501506, 84.5165652467884, 84.89444790310715, 84.34310776237731,
+    84.07600470825625
+  ],
+  "baselineFps": 84.1380986659437,
+  "deltaFps": 0.3665631745678297,
+  "decision": "REVERT",
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

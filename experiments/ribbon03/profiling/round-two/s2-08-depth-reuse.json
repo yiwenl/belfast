@@ -1,0 +1,28 @@
+{
+  "label": "s2-08-depth-reuse",
+  "round": 8,
+  "candidate": "Reuse SSAO depth reads",
+  "averageFps": 85.82504088609588,
+  "meanFrameMs": 11.65161111111111,
+  "p95FrameMs": 17.100000000000364,
+  "meanCpuSubmitMs": 0.4301111116674211,
+  "batchFps": [
+    87.00948403375969, 87.5912408759124, 80.92142529603757, 86.9388819659779, 86.3408737696425,
+    86.52015919709298
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -0.8710783788655192,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

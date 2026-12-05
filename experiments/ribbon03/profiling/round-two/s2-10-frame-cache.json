@@ -1,0 +1,28 @@
+{
+  "label": "s2-10-frame-cache",
+  "round": 10,
+  "candidate": "Compute tangent-frame cache",
+  "averageFps": 79.6608219226582,
+  "meanFrameMs": 12.553222222222221,
+  "p95FrameMs": 17.30000000000291,
+  "meanCpuSubmitMs": 0.3501111093494627,
+  "batchFps": [
+    81.0810810810811, 80.27614995584811, 78.77944381712665, 79.10766553279014, 79.47651468990912,
+    79.28956549318113
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -7.0352973423031955,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

@@ -1,0 +1,28 @@
+{
+  "label": "s2-03-squared-length",
+  "round": 3,
+  "candidate": "Squared segment length",
+  "averageFps": 85.45831770553913,
+  "meanFrameMs": 11.70161111111111,
+  "p95FrameMs": 17.19999999999709,
+  "meanCpuSubmitMs": 0.4409444448682997,
+  "batchFps": [
+    87.28288382648162, 86.20441941323529, 84.70747684662294, 85.0171451242668, 84.80565371024736,
+    84.7960654625625
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -1.237801559422266,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

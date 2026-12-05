@@ -1,0 +1,19 @@
+{
+  "initialBaselineFps": 49.604199822251616,
+  "finalBaselineFps": 86.6961192649614,
+  "improvementFps": 37.09191944270978,
+  "improvementPercent": 74.77576409985946,
+  "finalRuns": [
+    "round08-scalar-depth",
+    "round08-scalar-depth-repeat",
+    "final-retained",
+    "final-retained-repeat"
+  ],
+  "finalMeasuredFrames": 7200,
+  "pairedControlFps": 83.46045597229111,
+  "pairedRetainedFps": 85.63049016319745,
+  "pairedGainFps": 2.1700341909063354,
+  "retainedRounds": [1, 8],
+  "revertedRounds": [2, 3, 4, 5, 6, 7, 9, 10],
+  "optimizationCommits": ["c32cd54", "d1f346a"]
+}

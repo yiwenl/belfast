@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-02",
+  "kind": "aggregated browser profile measurements",
+  "baseCommit": "d9a02f5",
+  "settings": {
+    "canvas": [1080, 1920],
+    "canvasCss": [529, 941],
+    "particles": 4096,
+    "trailLength": 600,
+    "mouseForce": 5,
+    "fluidInfluence": 2.1,
+    "simulationStepSeconds": 0.016666666666666666,
+    "frames": 3000,
+    "measuredIntervals": 2999,
+    "warmupFrames": 600,
+    "interactionFrames": 1800,
+    "recoveryFrames": 600,
+    "batchFrames": 300,
+    "circleRadiusCssRatio": 0.2,
+    "circlePeriodSimulationSeconds": 1.2
+  },
+  "browser": "Chrome/158.0.0.0 on macOS",
+  "diagnostics": {
+    "historyTotal": 2457600,
+    "requestedFrames": [299, 599, 899, 1199, 1499, 1799, 2099, 2399, 2699],
+    "bounds": {
+      "min": [-8, -0.5, -8],
+      "max": [8, 20, 8]
+    },
+    "allOutsideCountsWereXZ": true,
+    "belowYCountsAllZero": true,
+    "aboveYCountsAllZero": true,
+    "note": "An asynchronous, opt-in GPU probe counted every history node once per 300 frames. The temporary probe was removed after diagnosis; the final request at 2999 was not consumed before profiling stopped."
+  },
+  "runs": [
+    {
+      "label": "mouse-circle-before",
+      "mode": "mouse-circle",
+      "averageFps": 42.75868361995956,
+      "phaseFps": {
+        "warmup": 67.65074596523723,
+        "interaction": 36.03921066119939,
+        "recovery": 52.91985288280895
+      },
+      "batchFps": [
+        72.92505060852176, 63.10209919649993, 47.36792244292165, 26.22217172026187,
+        35.36026213740997, 39.53871499176277, 37.25273497162584, 37.281900879852884,
+        44.97279146116601, 64.27836818649281
+      ],
+      "batchCpuMs": [
+        0.22833333730697633, 0.4889999985694885, 0.22166666706403096, 0.2553333350022634,
+        0.23433333198229472, 0.23933333039283752, 0.24299999316533408, 0.261000003417333,
+        0.23166666626930238, 0.1893333379427592
+      ],
+      "outsideCounts": [0, 0, 0, 0, 0, 266, 195, 7, 0]
+    },
+    {
+      "label": "mouse-idle-control",
+      "mode": "mouse-idle",
+      "averageFps": 65.46905664743417,
+      "phaseFps": {
+        "warmup": 69.92435562196489,
+        "interaction": 64.49671066775593,
+        "recovery": 64.28732146875102
+      },
+      "batchFps": [
+        73.82716049382717, 66.42458595341422, 65.21455588887439, 65.74910142894713,
+        63.08484912206918, 64.71235358830003, 64.06013110973497, 64.22745081247723,
+        62.98948075671367, 65.63976894801328
+      ],
+      "batchCpuMs": [
+        0.22233333190282187, 0.21733333230018614, 0.20566667040189107, 0.20233332991600037,
+        0.28233333508173625, 0.20033333460489908, 0.20300000429153442, 0.20500000119209288,
+        0.21599999984105428, 0.19533333381017048
+      ],
+      "outsideCounts": [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "label": "mouse-circle-early-clip",
+      "mode": "mouse-circle",
+      "averageFps": 64.36754965466025,
+      "phaseFps": {
+        "warmup": 71.30867489672741,
+        "interaction": 61.24136241617589,
+        "recovery": 68.1833678038137
+      },
+      "batchFps": [
+        74.97868498921711, 67.99175033429277, 54.26721175066026, 57.35698990516976,
+        63.44104212485198, 64.97444338560166, 63.829787234042605, 65.39794650447972,
+        66.92544505420963, 69.48948392476598
+      ],
+      "batchCpuMs": [
+        0.28133333404858907, 0.4183333301544189, 0.3079999999205271, 0.315666663646698,
+        0.5523333323001861, 0.27800000270207725, 0.42899999976158143, 0.4266666658719381,
+        0.20666666587193808, 0.4380000019073486
+      ],
+      "outsideCounts": [0, 0, 0, 0, 0, 266, 195, 7, 0]
+    }
+  ]
+}

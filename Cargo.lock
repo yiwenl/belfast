@@ -276,6 +276,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "belfast-experiment-ribbon03"
+version = "0.1.0"
+dependencies = [
+ "belfast",
+ "bytemuck",
+ "glam",
+ "naga",
+ "pollster",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "belfast-experiment-template"
 version = "0.1.0"
 dependencies = [

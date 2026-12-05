@@ -1,0 +1,28 @@
+{
+  "label": "s2-05-field-wg256",
+  "round": 5,
+  "candidate": "Velocity-field workgroup 256",
+  "averageFps": 85.39426055686546,
+  "meanFrameMs": 11.71038888888889,
+  "p95FrameMs": 17.100000000002183,
+  "meanCpuSubmitMs": 0.3860000024901496,
+  "batchFps": [
+    86.97164724299878, 86.2093738325814, 85.01232678738414, 84.80565371024736, 84.70269354565477,
+    84.71704506946796
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -1.301858708095935,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

@@ -1,0 +1,28 @@
+{
+  "label": "s2-06-dof-zero-weight",
+  "round": 6,
+  "candidate": "Skip zero-weight DOF color samples",
+  "averageFps": 83.46122994032521,
+  "meanFrameMs": 11.981611111111112,
+  "p95FrameMs": 17.099999999998545,
+  "meanCpuSubmitMs": 0.31288889037238227,
+  "batchFps": [
+    87.06503758307454, 84.48324415657561, 81.73496076721888, 83.14855875831486, 82.17377013257362,
+    82.39494644328481
+  ],
+  "baselineFps": 86.6961192649614,
+  "decision": "REVERT",
+  "deltaFps": -3.2348893246361854,
+  "frames": 1800,
+  "warmupFrames": 600,
+  "simulationStep": "1/60 s",
+  "canvas": [1080, 1920],
+  "particles": 3136,
+  "trailLength": 600,
+  "flowSpeed": 4.7,
+  "ssaoPower": 0.85,
+  "dofMaxBlur": 3.5,
+  "midtonePower": 0.92,
+  "browser": "Chrome 158.0.0.0",
+  "gpu": "Apple M2 Pro"
+}

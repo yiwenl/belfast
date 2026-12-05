@@ -11,6 +11,9 @@ mod environment;
 mod error;
 pub mod filament;
 pub mod fluid;
+#[allow(non_snake_case)]
+#[path = "fluid3d/mod.rs"]
+pub mod fluid3D;
 mod geom;
 mod helpers;
 mod mesh;
