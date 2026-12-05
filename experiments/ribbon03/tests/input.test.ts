@@ -30,14 +30,25 @@ test("forwards CSS coordinates, pan modifiers and wheel units; cancellation and 
   Object.defineProperty(globalThis, "window", { configurable: true, value: windowEvents });
   const canvas = new CanvasEvents();
   const commands: unknown[][] = [];
+  const mouseCommands: unknown[][] = [];
   const app: OrbitTarget = {
     pointerDown: (...args) => commands.push(["down", ...args]),
     pointerMove: (...args) => commands.push(["move", ...args]),
     pointerUp: () => commands.push(["up"]),
+    mouseMove: (...args) => mouseCommands.push(["move", ...args]),
+    clearMouse: () => mouseCommands.push(["clear"]),
     scroll: (...args) => commands.push(["scroll", ...args]),
   };
   const dispose = bindOrbitInput(canvas as unknown as HTMLCanvasElement, app);
   try {
+    emit(canvas, "pointermove", {
+      pointerId: 1,
+      pointerType: "mouse",
+      buttons: 0,
+      clientX: 120,
+      clientY: 90,
+    });
+    assert.deepEqual(mouseCommands, [["move", 100, 50, 600, 400]]);
     emit(canvas, "pointerdown", {
       pointerId: 1,
       button: 0,
@@ -50,7 +61,9 @@ test("forwards CSS coordinates, pan modifiers and wheel units; cancellation and 
       ["down", 100, 50, 0, true],
       ["move", 130, 70, 600, 400],
     ]);
+    const mouseCount = mouseCommands.length;
     emit(windowEvents, "blur");
+    assert.deepEqual(mouseCommands.slice(mouseCount), [["clear"]]);
     assert.deepEqual(commands.at(-1), ["up"]);
     assert.equal(canvas.captured.size, 0);
     emit(canvas, "pointermove", { pointerId: 1, buttons: 1, clientX: 200, clientY: 200 });

@@ -40,6 +40,8 @@ const device = await Device.create(canvas);
 
 ## Repo layout
 
+Visual snapshots of all 11 workspace experiments: [2026-12-05 gallery](experiments/snapshots/2026-12-05/README.md).
+
 Rust-owned experiment starter (Vite/TypeScript host, axes, mouse orbit, reserved Kinetic input):
 [`experiments/template`](experiments/template/README.md). Run `pnpm --dir experiments/template dev` and open <http://localhost:5174>.
 
