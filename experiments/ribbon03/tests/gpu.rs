@@ -29,7 +29,7 @@ fn renders_particle_trails_and_recreates_targets_on_resize() {
             "{width}px output must change as particle geometry advances; the background grade is static"
         );
         assert!(
-            after.chunks_exact(4).all(|pixel| pixel[3] == 255),
+            after.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255),
             "{width}px render must fill the output"
         );
     }
