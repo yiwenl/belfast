@@ -25,6 +25,9 @@ struct SceneUniform {
     trail: [f32; 4],
     palette: [[f32; 4]; 4],
     color_cdf: [f32; 4],
+    camera_right: [f32; 4],
+    camera_up: [f32; 4],
+    billboard: [f32; 4],
 }
 
 pub struct Scene {
@@ -43,10 +46,13 @@ pub struct Scene {
     trail_indices: Buffer,
     camera_group: wgpu::BindGroup,
     history_group: wgpu::BindGroup,
+    billboard_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
     trails: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
+    billboards: wgpu::RenderPipeline,
+    billboard_shadow: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     light: OrthographicCamera,
     dt: f32,
@@ -58,6 +64,10 @@ pub struct Scene {
     background_index: u32,
     color_offset: f32,
     color_cdf: [f32; 4],
+    billboard_enabled: bool,
+    billboard_size: f32,
+    billboard_cast_shadow: bool,
+    billboard_receive_shadow: bool,
 }
 
 fn buffer_entry(
@@ -77,10 +87,11 @@ fn buffer_entry(
     }
 }
 
-fn history_binding(
+fn particle_binding(
     device: &Device,
     layout: &wgpu::BindGroupLayout,
-    simulation: &Simulation,
+    history: &Buffer,
+    particles: &Buffer,
 ) -> wgpu::BindGroup {
     device.gpu().create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("RibbonHistory"),
@@ -88,12 +99,11 @@ fn history_binding(
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: simulation.history().gpu().as_entire_binding(),
+                resource: history.gpu().as_entire_binding(),
             },
-            // Radius and color remain constant in both particle buffers.
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: simulation.particles().gpu().as_entire_binding(),
+                resource: particles.gpu().as_entire_binding(),
             },
         ],
     })
@@ -245,7 +255,19 @@ impl Scene {
                 resource: uniform.gpu().as_entire_binding(),
             }],
         });
-        let history_group = history_binding(device, &history_layout, &simulation);
+        // Trail rendering reads only the constant seed radius/color from the particle buffer.
+        let history_group = particle_binding(
+            device,
+            &history_layout,
+            simulation.history(),
+            simulation.particles(),
+        );
+        let billboard_group = particle_binding(
+            device,
+            &history_layout,
+            simulation.history(),
+            simulation.billboard_particles(),
+        );
         let shadow_view = device
             .gpu()
             .create_texture(&wgpu::TextureDescriptor {
@@ -315,9 +337,23 @@ impl Scene {
                 label: Some("RibbonTrails"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
-        let trails = pipeline(device, &shader, &render_layout, "vs_main", "fs_main", false, COLOR_FORMAT);
+        let trails = pipeline(
+            device,
+            &shader,
+            &render_layout,
+            "vs_main",
+            "fs_main",
+            false,
+            COLOR_FORMAT,
+        );
         let occlusion_debug = pipeline(
-            device, &shader, &render_layout, "vs_main", "fs_voxel_debug", false, device.format(),
+            device,
+            &shader,
+            &render_layout,
+            "vs_main",
+            "fs_voxel_debug",
+            false,
+            device.format(),
         );
         let floor = pipeline(
             device,
@@ -334,6 +370,24 @@ impl Scene {
             &depth_layout,
             "vs_shadow",
             "fs_shadow",
+            true,
+            COLOR_FORMAT,
+        );
+        let billboards = pipeline(
+            device,
+            &shader,
+            &render_layout,
+            "vs_billboard",
+            "fs_billboard",
+            false,
+            COLOR_FORMAT,
+        );
+        let billboard_shadow = pipeline(
+            device,
+            &shader,
+            &depth_layout,
+            "vs_billboard_shadow",
+            "fs_billboard_shadow",
             true,
             COLOR_FORMAT,
         );
@@ -368,10 +422,13 @@ impl Scene {
             trail_indices,
             camera_group,
             history_group,
+            billboard_group,
             shadow_group,
             shadow_view,
             trails,
             shadow,
+            billboards,
+            billboard_shadow,
             floor,
             light,
             dt: 0.0,
@@ -388,6 +445,10 @@ impl Scene {
             background_index: 0,
             color_offset: 0.0,
             color_cdf: [0.1, 0.7, 0.9, 1.0],
+            billboard_enabled: false,
+            billboard_size: 0.035,
+            billboard_cast_shadow: true,
+            billboard_receive_shadow: true,
         })
     }
 
@@ -408,13 +469,50 @@ impl Scene {
         }
         self.simulation.set_particle_count(device, count)?;
         self.mouse.clear();
-        self.history_group = history_binding(
+        self.history_group = particle_binding(
             device,
             &self.trails.get_bind_group_layout(1),
-            &self.simulation,
+            self.simulation.history(),
+            self.simulation.particles(),
         );
+        self.rebind_billboards(device);
         self.vortex_debug = VortexDebug::new(device, &self.uniform, self.simulation.filaments())?;
         self.voxel_occlusion.rebind(device, &self.simulation);
+        Ok(())
+    }
+
+    fn rebind_billboards(&mut self, device: &Device) {
+        self.billboard_group = particle_binding(
+            device,
+            &self.billboards.get_bind_group_layout(1),
+            self.simulation.history(),
+            self.simulation.billboard_particles(),
+        );
+    }
+
+    pub fn set_billboards(
+        &mut self,
+        device: &Device,
+        count: u32,
+        enabled: bool,
+        size: f32,
+        speed: f32,
+        cast_shadow: bool,
+        receive_shadow: bool,
+    ) -> Result<(), String> {
+        if !(0.005..=0.2).contains(&size) {
+            return Err("Billboard size must be between 0.005 and 0.2 world units".into());
+        }
+        let count_changed = count != self.simulation.billboard_count();
+        self.simulation
+            .set_billboards(device, count, enabled, speed)?;
+        if count_changed {
+            self.rebind_billboards(device);
+        }
+        self.billboard_enabled = enabled;
+        self.billboard_size = size;
+        self.billboard_cast_shadow = cast_shadow;
+        self.billboard_receive_shadow = receive_shadow;
         Ok(())
     }
 
@@ -546,6 +644,7 @@ impl Scene {
             self.trail_length,
             self.trail_thickness,
         );
+        let camera_world = Mat4::from_cols_array(&self.camera.view_matrix()).inverse();
         self.uniform.write(
             device,
             &[SceneUniform {
@@ -566,6 +665,14 @@ impl Scene {
                 ],
                 palette: self.palette,
                 color_cdf: self.color_cdf,
+                camera_right: camera_world.x_axis.to_array(),
+                camera_up: camera_world.y_axis.to_array(),
+                billboard: [
+                    self.billboard_size,
+                    f32::from(self.billboard_receive_shadow),
+                    0.0,
+                    0.0,
+                ],
             }],
             0,
         );
@@ -603,8 +710,15 @@ impl Scene {
                     pass.set_bind_group(1, &self.history_group, &[]);
                     pass.set_bind_group(2, &self.shadow_group, &[]);
                     pass.set_bind_group(3, self.voxel_occlusion.bind_group(), &[]);
-                    pass.set_index_buffer(self.trail_indices.gpu().slice(..), wgpu::IndexFormat::Uint16);
-                    pass.draw_indexed(0..(self.trail_length - 2) * 18, 0, 0..self.simulation.particle_count());
+                    pass.set_index_buffer(
+                        self.trail_indices.gpu().slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(
+                        0..(self.trail_length - 2) * 18,
+                        0,
+                        0..self.simulation.particle_count(),
+                    );
                 }
             }
             device.queue().submit([encoder.finish()]);
@@ -646,6 +760,11 @@ impl Scene {
                 0,
                 0..self.simulation.particle_count(),
             );
+            if self.billboard_enabled && self.billboard_cast_shadow {
+                pass.set_pipeline(&self.billboard_shadow);
+                pass.set_bind_group(1, &self.billboard_group, &[]);
+                pass.draw(0..6, 0..self.simulation.billboard_count());
+            }
         }
         {
             let background = self.palette[self.background_index as usize];
@@ -694,6 +813,11 @@ impl Scene {
                 0,
                 0..self.simulation.particle_count(),
             );
+            if self.billboard_enabled {
+                pass.set_pipeline(&self.billboards);
+                pass.set_bind_group(1, &self.billboard_group, &[]);
+                pass.draw(0..6, 0..self.simulation.billboard_count());
+            }
         }
         self.post.render(device, &mut encoder, view);
         if self.show_vortex {

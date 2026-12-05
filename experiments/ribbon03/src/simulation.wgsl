@@ -5,8 +5,9 @@ struct Particle {
 };
 struct SimulationParams {
     step: vec4<f32>, // dt, previous time, particle/trail speed, mouse fluid influence
-    counts: vec4<u32>, // particle count, history length, newest slot, padding
+    counts: vec4<u32>, // particle count, history length, newest slot, active billboard count
     volume: vec4<f32>, // fixed world-space center, w full side length
+    billboard: vec4<f32>, // speed multiplier, padding
 };
 @group(0) @binding(0) var<uniform> simulation: SimulationParams;
 @group(0) @binding(1) var<uniform> filament_params: FilamentParams;
@@ -16,6 +17,7 @@ struct SimulationParams {
 @group(0) @binding(5) var<storage, read_write> particles_out: array<Particle>;
 @group(0) @binding(6) var<storage, read_write> history: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read> fluid3d_field: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read_write> billboards: array<Particle>;
 
 const FIELD_MIN = vec3<f32>(-8.0, -0.5, -8.0);
 const FIELD_MAX = vec3<f32>(8.0, 20.0, 8.0);
@@ -70,28 +72,39 @@ fn spawn_position(seed: u32) -> vec3<f32> {
     return vec3(cos(angle) * radius, 0.0, sin(angle) * radius);
 }
 
-@compute @workgroup_size(64)
-fn update_particles(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (id.x >= simulation.counts.x) { return; }
-    var particle = particles_in[id.x];
+fn advect_particle(input: Particle, identity: u32, speed: f32) -> Particle {
+    var particle = input;
     let dt = simulation.step.x;
-    let target_velocity = flow_at(particle.pos_size.xyz) * simulation.step.z;
-    let velocity = filament_limit_velocity(mix(particle.velocity.xyz, target_velocity, 1.0 - exp(-2.4 * dt)), 0.85 * simulation.step.z);
+    let target_velocity = flow_at(particle.pos_size.xyz) * speed;
+    let velocity = filament_limit_velocity(mix(particle.velocity.xyz, target_velocity, 1.0 - exp(-2.4 * dt)), 0.85 * speed);
     let position = particle.pos_size.xyz + (particle.velocity.xyz + velocity) * (dt * 0.5);
-    let lifetime = 16.0 + 8.0 * filament_random01(id.x + 401u);
-    let phase = filament_random01(id.x + 907u) * lifetime;
+    let lifetime = 16.0 + 8.0 * filament_random01(identity + 401u);
+    let phase = filament_random01(identity + 907u) * lifetime;
     let previous_cycle = floor((simulation.step.y + phase) / lifetime);
     let cycle = floor((simulation.step.y + dt + phase) / lifetime);
     if (cycle > previous_cycle || length(position.xz) > FIELD_MAX.x || position.y > FIELD_MAX.y || position.y < -0.2) {
         let generation = particle.velocity.w + 1.0;
-        let seed = filament_hash_u32(id.x + u32(generation) * 7919u);
+        let seed = filament_hash_u32(identity + u32(generation) * 7919u);
         particle.pos_size = vec4(spawn_position(seed), particle.pos_size.w);
         particle.velocity = vec4(0.0, 0.0, 0.0, generation);
     } else {
         particle.pos_size = vec4(position, particle.pos_size.w);
         particle.velocity = vec4(velocity, particle.velocity.w);
     }
-    particles_out[id.x] = particle;
+    return particle;
+}
+
+@compute @workgroup_size(64)
+fn update_particles(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= simulation.counts.x) { return; }
+    particles_out[id.x] = advect_particle(particles_in[id.x], id.x, simulation.step.z);
+}
+
+@compute @workgroup_size(64)
+fn update_billboards(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= simulation.counts.w) { return; }
+    // Each invocation owns one particle; the shared flow field is only read here.
+    billboards[id.x] = advect_particle(billboards[id.x], id.x + 100003u, simulation.step.z * simulation.billboard.x);
 }
 
 @compute @workgroup_size(HISTORY_WORKGROUP_SIZE)

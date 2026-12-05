@@ -6,6 +6,9 @@ struct SceneUniform {
     trail: vec4<f32>, // radius scale, shadow strength, background color index, shuffle offset
     palette: array<vec4<f32>, 4>,
     color_cdf: vec4<f32>,
+    camera_right: vec4<f32>,
+    camera_up: vec4<f32>,
+    billboard: vec4<f32>, // radius in world units, receive PCF shadow, unused, unused
 };
 struct Particle {
     pos_size: vec4<f32>,
@@ -58,6 +61,13 @@ fn node(particle: u32, age: u32) -> vec4<f32> {
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v * inverseSqrt(max(dot(v, v), 1e-12)), dot(v,v) > 1e-12);
 }
+fn particle_color(seed: Particle) -> vec3<f32> {
+    let shade = seed.color.r - 0.84;
+    let sample = fract(seed.color.a + scene.trail.w);
+    let color_index = u32(sample >= scene.color_cdf.x)
+        + u32(sample >= scene.color_cdf.y) + u32(sample >= scene.color_cdf.z);
+    return scene.palette[color_index].rgb + vec3(shade);
+}
 fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     let segment = vertex / 8u;
     let next_node = (vertex % 8u) / 4u;
@@ -83,11 +93,7 @@ fn trail_vertex(vertex: u32, particle: u32) -> Vertex {
     out.world = world;
     out.position = scene.view_projection * vec4<f32>(world, 1.);
     out.normal = ring_normal;
-    let shade = seeds[particle].color.r - 0.84;
-    let sample = fract(seeds[particle].color.a + scene.trail.w);
-    let color_index = u32(sample >= scene.color_cdf.x)
-        + u32(sample >= scene.color_cdf.y) + u32(sample >= scene.color_cdf.z);
-    out.color = scene.palette[color_index].rgb + vec3(shade);
+    out.color = particle_color(seeds[particle]);
     return out;
 }
 @vertex fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> Vertex {
@@ -113,6 +119,53 @@ fn visibility(world: vec3<f32>) -> f32 {
     let shadow = mix(vec3<f32>(0.88,0.88,0.87), vec3<f32>(1.), visibility(in.world));
     let shade = mix(vec3<f32>(1.), shadow, scene.trail.y);
     return vec4<f32>(in.color * (0.78*voxel_visibility(in.world)+0.22*diffuse) * shade,1.);
+}
+
+struct BillboardVertex {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) @interpolate(flat) color: vec3<f32>,
+};
+fn billboard_vertex(vertex: u32, particle: u32) -> BillboardVertex {
+    let corners = array<vec2<f32>, 6>(vec2(-1.0,-1.0), vec2(1.0,-1.0), vec2(1.0,1.0),
+        vec2(-1.0,-1.0), vec2(1.0,1.0), vec2(-1.0,1.0));
+    let seed = seeds[particle];
+    let uv = corners[vertex];
+    let radius = scene.billboard.x * seed.pos_size.w / 0.0125;
+    let world = seed.pos_size.xyz + radius * (scene.camera_right.xyz * uv.x + scene.camera_up.xyz * uv.y);
+    var out: BillboardVertex;
+    out.position = scene.view_projection * vec4(world, 1.0);
+    out.uv = uv;
+    out.world = world;
+    out.color = particle_color(seed);
+    return out;
+}
+@vertex fn vs_billboard(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> BillboardVertex {
+    return billboard_vertex(vertex, particle);
+}
+@vertex fn vs_billboard_shadow(@builtin(vertex_index) vertex: u32, @builtin(instance_index) particle: u32) -> BillboardVertex {
+    // Project the same camera-facing discs so their visible and shadow silhouettes agree.
+    var out = billboard_vertex(vertex, particle);
+    out.position = scene.light_projection * vec4(out.world, 1.0);
+    return out;
+}
+@fragment fn fs_billboard_shadow(in: BillboardVertex) {
+    if (dot(in.uv, in.uv) > 1.0) { discard; }
+}
+@fragment fn fs_billboard(in: BillboardVertex) -> @location(0) vec4<f32> {
+    let radius_squared = dot(in.uv, in.uv);
+    if (radius_squared > 1.0) { discard; }
+    let facing = cross(scene.camera_right.xyz, scene.camera_up.xyz);
+    let normal = normalize(scene.camera_right.xyz * in.uv.x + scene.camera_up.xyz * in.uv.y
+        + facing * sqrt(max(1.0 - radius_squared, 0.0)));
+    let diffuse = max(dot(normal, normalize(scene.light.xyz - in.world)), 0.0);
+    var shade = vec3(1.0);
+    if (scene.billboard.y > 0.5) {
+        let shadow = mix(vec3(0.88,0.88,0.87), vec3(1.0), visibility(in.world));
+        shade = mix(vec3(1.0), shadow, scene.trail.y);
+    }
+    return vec4(in.color * (0.78 * voxel_visibility(in.world) + 0.22 * diffuse) * shade, 1.0);
 }
 @fragment fn fs_voxel_debug(in: Vertex) -> @location(0) vec4<f32> {
     if (in.skip != 0u) { discard; }

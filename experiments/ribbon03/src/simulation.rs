@@ -8,6 +8,8 @@ use glam::{Mat4, Vec2, Vec3};
 use crate::mouse::{cylinder_hit, MouseFlow, MouseFluidSettings, FLUID_CENTER};
 
 pub const PARTICLE_COUNT: u32 = 4352;
+pub const BILLBOARD_COUNT: u32 = 8192;
+pub const MAX_BILLBOARD_COUNT: u32 = 65536;
 pub const HISTORY_LENGTH: u32 = 800;
 const HISTORY_WORKGROUP_SIZE: u32 = 128;
 const FIELD_SIZE: [u32; 3] = [40, 64, 40];
@@ -39,7 +41,11 @@ pub fn seed_particles() -> Vec<Particle> {
 }
 
 fn seed_particles_with_count(count: u32) -> Vec<Particle> {
-    (0..count)
+    seed_particles_with_offset(count, 0)
+}
+
+fn seed_particles_with_offset(count: u32, offset: u32) -> Vec<Particle> {
+    (offset..offset + count)
         .map(|index| {
             let seed = index.wrapping_mul(31).wrapping_add(17);
             let radius = 2.4 * random01(seed).sqrt();
@@ -99,12 +105,15 @@ struct Params {
     step: [f32; 4],
     counts: [u32; 4],
     volume: [f32; 4],
+    billboard: [f32; 4],
 }
 
 pub struct Simulation {
     states: [Buffer; 2],
     history: Buffer,
     params: Buffer,
+    field: Buffer,
+    billboard_particles: Buffer,
     filaments: FilamentSimulation,
     filament_settings: FilamentSettings,
     fluid: FluidSimulation,
@@ -117,11 +126,47 @@ pub struct Simulation {
     particle_bindings: [BindGroup; 2],
     history_step: Compute,
     history_bindings: [BindGroup; 2],
+    billboard_step: Compute,
+    billboard_binding: BindGroup,
     current: usize,
     write_slot: u32,
     time: f32,
     speed: f32,
     particle_count: u32,
+    billboard_count: u32,
+    billboard_enabled: bool,
+    billboard_speed: f32,
+}
+
+fn buffer_entry(binding: u32, buffer: &Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buffer.gpu().as_entire_binding(),
+    }
+}
+
+fn billboard_binding(
+    device: &Device,
+    compute: &Compute,
+    params: &Buffer,
+    filaments: &FilamentSimulation,
+    field: &Buffer,
+    fluid: &FluidSimulation,
+    particles: &Buffer,
+) -> BindGroup {
+    BindGroup::create(
+        device,
+        &compute.get_bind_group_layout(0),
+        &[
+            buffer_entry(0, params),
+            buffer_entry(1, filaments.params()),
+            buffer_entry(2, filaments.field()),
+            buffer_entry(3, field),
+            buffer_entry(7, fluid.field()),
+            buffer_entry(8, particles),
+        ],
+        "RibbonBillboardBinding",
+    )
 }
 
 impl Simulation {
@@ -149,6 +194,12 @@ impl Simulation {
         });
         let history =
             Buffer::from_data(device, &seed_history(&particles), storage, "RibbonHistory");
+        let billboard_particles = Buffer::from_data(
+            device,
+            &seed_particles_with_offset(BILLBOARD_COUNT, 100003),
+            storage,
+            "RibbonBillboardParticles",
+        );
         let params = Buffer::create(
             device,
             std::mem::size_of::<Params>() as u64,
@@ -178,21 +229,25 @@ impl Simulation {
         let field_step = pipeline("RibbonField", "sample_field");
         let particle_step = pipeline("RibbonParticles", "update_particles");
         let history_step = pipeline("RibbonHistory", "update_history");
-        fn entry(binding: u32, buffer: &Buffer) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry {
-                binding,
-                resource: buffer.gpu().as_entire_binding(),
-            }
-        }
+        let billboard_step = pipeline("RibbonBillboards", "update_billboards");
+        let billboard_binding = billboard_binding(
+            device,
+            &billboard_step,
+            &params,
+            &filaments,
+            &field,
+            &fluid,
+            &billboard_particles,
+        );
         let field_binding = BindGroup::create(
             device,
             &field_step.get_bind_group_layout(0),
             &[
-                entry(0, &params),
-                entry(1, filaments.params()),
-                entry(2, filaments.field()),
-                entry(3, &field),
-                entry(7, fluid.field()),
+                buffer_entry(0, &params),
+                buffer_entry(1, filaments.params()),
+                buffer_entry(2, filaments.field()),
+                buffer_entry(3, &field),
+                buffer_entry(7, fluid.field()),
             ],
             "RibbonFieldBinding",
         );
@@ -201,13 +256,13 @@ impl Simulation {
                 device,
                 &particle_step.get_bind_group_layout(0),
                 &[
-                    entry(0, &params),
-                    entry(1, filaments.params()),
-                    entry(2, filaments.field()),
-                    entry(3, &field),
-                    entry(4, &states[i]),
-                    entry(5, &states[1 - i]),
-                    entry(7, fluid.field()),
+                    buffer_entry(0, &params),
+                    buffer_entry(1, filaments.params()),
+                    buffer_entry(2, filaments.field()),
+                    buffer_entry(3, &field),
+                    buffer_entry(4, &states[i]),
+                    buffer_entry(5, &states[1 - i]),
+                    buffer_entry(7, fluid.field()),
                 ],
                 "RibbonParticleBinding",
             )
@@ -217,13 +272,13 @@ impl Simulation {
                 device,
                 &history_step.get_bind_group_layout(0),
                 &[
-                    entry(0, &params),
-                    entry(1, filaments.params()),
-                    entry(2, filaments.field()),
-                    entry(3, &field),
-                    entry(5, &states[i]),
-                    entry(6, &history),
-                    entry(7, fluid.field()),
+                    buffer_entry(0, &params),
+                    buffer_entry(1, filaments.params()),
+                    buffer_entry(2, filaments.field()),
+                    buffer_entry(3, &field),
+                    buffer_entry(5, &states[i]),
+                    buffer_entry(6, &history),
+                    buffer_entry(7, fluid.field()),
                 ],
                 "RibbonHistoryBinding",
             )
@@ -232,6 +287,8 @@ impl Simulation {
             states,
             history,
             params,
+            field,
+            billboard_particles,
             filaments,
             filament_settings: default_filament_settings(),
             fluid,
@@ -244,11 +301,16 @@ impl Simulation {
             particle_bindings,
             history_step,
             history_bindings,
+            billboard_step,
+            billboard_binding,
             current: 0,
             write_slot: 0,
             time: 0.0,
             speed: 4.7,
             particle_count,
+            billboard_count: BILLBOARD_COUNT,
+            billboard_enabled: false,
+            billboard_speed: 1.0,
         })
     }
 
@@ -257,11 +319,85 @@ impl Simulation {
     }
 
     pub fn set_particle_count(&mut self, device: &Device, count: u32) -> Result<(), String> {
+        if !self.history.device().is_same(device) {
+            return Err("Ribbon simulation device mismatch".into());
+        }
         let mut simulation = Self::with_particle_count(device, count)?;
         simulation.set_filament_settings(self.filament_settings)?;
         simulation.set_mouse_fluid(self.mouse_fluid_settings)?;
         simulation.speed = self.speed;
+        simulation.billboard_particles = self.billboard_particles.clone();
+        simulation.billboard_count = self.billboard_count;
+        simulation.billboard_enabled = self.billboard_enabled;
+        simulation.billboard_speed = self.billboard_speed;
+        simulation.billboard_binding = billboard_binding(
+            device,
+            &simulation.billboard_step,
+            &simulation.params,
+            &simulation.filaments,
+            &simulation.field,
+            &simulation.fluid,
+            &simulation.billboard_particles,
+        );
         *self = simulation;
+        Ok(())
+    }
+
+    pub fn billboard_particles(&self) -> &Buffer {
+        &self.billboard_particles
+    }
+
+    pub fn billboard_count(&self) -> u32 {
+        self.billboard_count
+    }
+
+    pub fn set_billboards(
+        &mut self,
+        device: &Device,
+        count: u32,
+        enabled: bool,
+        speed: f32,
+    ) -> Result<(), String> {
+        if !(128..=MAX_BILLBOARD_COUNT).contains(&count) {
+            return Err(format!(
+                "Billboard count must be between 128 and {MAX_BILLBOARD_COUNT}"
+            ));
+        }
+        if !speed.is_finite() || !(0.0..=4.0).contains(&speed) {
+            return Err("Billboard speed must be finite and between 0 and 4".into());
+        }
+        if !self.billboard_particles.device().is_same(device) {
+            return Err("Billboard simulation device mismatch".into());
+        }
+        let limits = device.gpu().limits();
+        let bytes = u64::from(count) * std::mem::size_of::<Particle>() as u64;
+        if bytes > limits.max_storage_buffer_binding_size
+            || bytes > limits.max_buffer_size
+            || count.div_ceil(64) > limits.max_compute_workgroups_per_dimension
+        {
+            return Err("Billboard particles exceed GPU storage or dispatch limits".into());
+        }
+        if count != self.billboard_count {
+            let particles = Buffer::from_data(
+                device,
+                &seed_particles_with_offset(count, 100003),
+                BufferUsage::storage() | wgpu::BufferUsages::COPY_SRC,
+                "RibbonBillboardParticles",
+            );
+            self.billboard_binding = billboard_binding(
+                device,
+                &self.billboard_step,
+                &self.params,
+                &self.filaments,
+                &self.field,
+                &self.fluid,
+                &particles,
+            );
+            self.billboard_particles = particles;
+            self.billboard_count = count;
+        }
+        self.billboard_enabled = enabled;
+        self.billboard_speed = speed;
         Ok(())
     }
 
@@ -359,13 +495,23 @@ impl Simulation {
                         0.0
                     },
                 ],
-                counts: [self.particle_count, HISTORY_LENGTH, slot, 0],
+                counts: [
+                    self.particle_count,
+                    HISTORY_LENGTH,
+                    slot,
+                    if self.billboard_enabled {
+                        self.billboard_count
+                    } else {
+                        0
+                    },
+                ],
                 volume: [
                     FLUID_CENTER[0],
                     FLUID_CENTER[1],
                     FLUID_CENTER[2],
                     self.mouse_fluid_settings.volume_size,
                 ],
+                billboard: [self.billboard_speed, 0.0, 0.0, 0.0],
             }],
             wgpu::BufferUsages::COPY_SRC,
             "RibbonStepUpload",
@@ -386,6 +532,14 @@ impl Simulation {
             [FIELD_SIZE.iter().product::<u32>().div_ceil(64), 1, 1],
             Some("RibbonSampleField"),
         );
+        if self.billboard_enabled {
+            self.billboard_step.run(
+                encoder,
+                Some(&self.billboard_binding),
+                [self.billboard_count.div_ceil(64), 1, 1],
+                Some("RibbonBillboardUpdate"),
+            );
+        }
         self.particle_step.run(
             encoder,
             Some(&self.particle_bindings[self.current]),

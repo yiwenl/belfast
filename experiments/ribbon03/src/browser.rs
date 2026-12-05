@@ -210,6 +210,27 @@ impl ExperimentApp {
         self.scene.set_trail(length, thickness).map_err(js_error)
     }
 
+    #[wasm_bindgen(js_name = setBillboards)]
+    pub fn set_billboards(&mut self, values: &[f32]) -> Result<(), JsValue> {
+        if values.len() != 6 || values.iter().any(|v| !v.is_finite()) {
+            return Err(js_error("Expected six finite billboard settings"));
+        }
+        if values[1].fract() != 0.0 {
+            return Err(js_error("Billboard particle count must be an integer"));
+        }
+        self.scene
+            .set_billboards(
+                &self.device,
+                values[1] as u32,
+                values[0] > 0.5,
+                values[2],
+                values[3],
+                values[4] > 0.5,
+                values[5] > 0.5,
+            )
+            .map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = setPostProcessing)]
     pub fn set_post_processing(&mut self, values: &[f32]) -> Result<(), JsValue> {
         if values.len() != 14 || values.iter().any(|v| !v.is_finite()) {

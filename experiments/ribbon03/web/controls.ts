@@ -54,6 +54,14 @@ export function createControls(
     hitHeight: 20,
   };
   const trail = { count: 4352, length: 410, thickness: 1 };
+  const billboard = {
+    enabled: false,
+    count: 8192,
+    size: 0.035,
+    speed: 1,
+    castShadow: true,
+    receiveShadow: true,
+  };
   const motion = { speed: 4.7 };
   const lighting = { brightness: 1.16, shadowStrength: 1 };
   const voxelOcclusion = { enabled: true, strength: 1.5 };
@@ -116,6 +124,18 @@ export function createControls(
   });
   const applyTrail = guarded(() => app.setTrail(trail.length, trail.thickness));
   const applyParticleCount = guarded(() => app.setParticleCount(trail.count));
+  const applyBillboards = guarded(() => {
+    app.setBillboards(
+      new Float32Array([
+        Number(billboard.enabled),
+        billboard.count,
+        billboard.size,
+        billboard.speed,
+        Number(billboard.castShadow),
+        Number(billboard.receiveShadow),
+      ]),
+    );
+  });
   const applyVoxelOcclusion = guarded(() =>
     app.setVoxelOcclusion(voxelOcclusion.enabled, voxelOcclusion.strength),
   );
@@ -287,6 +307,26 @@ export function createControls(
     "change",
     guarded(() => app.setParticleSpeed(motion.speed)),
   );
+
+  const billboards = pane.addFolder({ title: "Billboard particles", expanded: false });
+  billboards.addBinding(billboard, "enabled", { label: "Enabled" }).on("change", applyBillboards);
+  billboards
+    .addBinding(billboard, "count", { label: "Particle count", min: 128, max: 65536, step: 128 })
+    .on("change", (event) => {
+      if (event.last) applyBillboards();
+    });
+  billboards
+    .addBinding(billboard, "size", { label: "Size (radius)", min: 0.005, max: 0.2, step: 0.005 })
+    .on("change", applyBillboards);
+  billboards
+    .addBinding(billboard, "speed", { label: "Flow speed ×", min: 0, max: 4, step: 0.05 })
+    .on("change", applyBillboards);
+  billboards
+    .addBinding(billboard, "castShadow", { label: "Cast shadow" })
+    .on("change", applyBillboards);
+  billboards
+    .addBinding(billboard, "receiveShadow", { label: "Receive shadow" })
+    .on("change", applyBillboards);
 
   const postProcessing = pane.addFolder({ title: "Post-processing" });
   postProcessing
