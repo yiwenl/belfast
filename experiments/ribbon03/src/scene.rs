@@ -7,7 +7,7 @@ use glam::{Mat4, Vec3};
 
 use crate::{
     input::SkeletonInput,
-    mouse::{MouseFlow, MouseFluidSettings},
+    mouse::MouseFlow,
     post::{PostProcess, PostSettings, COLOR_FORMAT},
     simulation::{Simulation, HISTORY_LENGTH},
     vortex_debug::VortexDebug,
@@ -28,6 +28,15 @@ struct SceneUniform {
     camera_right: [f32; 4],
     camera_up: [f32; 4],
     billboard: [f32; 4],
+}
+
+pub struct BillboardSettings {
+    pub count: u32,
+    pub enabled: bool,
+    pub size: f32,
+    pub speed: f32,
+    pub cast_shadow: bool,
+    pub receive_shadow: bool,
 }
 
 pub struct Scene {
@@ -493,13 +502,16 @@ impl Scene {
     pub fn set_billboards(
         &mut self,
         device: &Device,
-        count: u32,
-        enabled: bool,
-        size: f32,
-        speed: f32,
-        cast_shadow: bool,
-        receive_shadow: bool,
+        settings: BillboardSettings,
     ) -> Result<(), String> {
+        let BillboardSettings {
+            count,
+            enabled,
+            size,
+            speed,
+            cast_shadow,
+            receive_shadow,
+        } = settings;
         if !(0.005..=0.2).contains(&size) {
             return Err("Billboard size must be between 0.005 and 0.2 world units".into());
         }
@@ -611,7 +623,11 @@ impl Scene {
         self.mouse.clear();
     }
 
-    pub(crate) fn set_mouse_fluid(&mut self, settings: MouseFluidSettings) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn set_mouse_fluid(
+        &mut self,
+        settings: crate::mouse::MouseFluidSettings,
+    ) -> Result<(), String> {
         self.simulation.set_mouse_fluid(settings)?;
         self.mouse.clear();
         Ok(())

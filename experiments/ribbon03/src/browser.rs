@@ -221,12 +221,14 @@ impl ExperimentApp {
         self.scene
             .set_billboards(
                 &self.device,
-                values[1] as u32,
-                values[0] > 0.5,
-                values[2],
-                values[3],
-                values[4] > 0.5,
-                values[5] > 0.5,
+                crate::scene::BillboardSettings {
+                    count: values[1] as u32,
+                    enabled: values[0] > 0.5,
+                    size: values[2],
+                    speed: values[3],
+                    cast_shadow: values[4] > 0.5,
+                    receive_shadow: values[5] > 0.5,
+                },
             )
             .map_err(js_error)
     }

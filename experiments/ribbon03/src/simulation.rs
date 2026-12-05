@@ -633,7 +633,7 @@ mod tests {
         )
         .validate(&module)
         .unwrap();
-        assert_eq!(module.entry_points.len(), 3);
+        assert_eq!(module.entry_points.len(), 4);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

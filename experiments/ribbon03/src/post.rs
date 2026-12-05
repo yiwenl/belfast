@@ -164,16 +164,15 @@ fn color_binding() -> wgpu::BindingType {
 impl Targets {
     fn new(
         device: &Device,
-        width: u32,
-        height: u32,
+        size: [u32; 2],
         common_layout: &wgpu::BindGroupLayout,
         color_layout: &wgpu::BindGroupLayout,
         uniform: &Buffer,
         sampler: &wgpu::Sampler,
         lookup: &wgpu::TextureView,
     ) -> Self {
-        let width = width.max(1);
-        let height = height.max(1);
+        let width = size[0].max(1);
+        let height = size[1].max(1);
         let depth = texture(
             device,
             width,
@@ -363,8 +362,7 @@ impl PostProcess {
         };
         let targets = Targets::new(
             device,
-            width,
-            height,
+            [width, height],
             &common_layout,
             &color_layout,
             &uniform,
@@ -395,8 +393,7 @@ impl PostProcess {
         }
         self.targets = Targets::new(
             device,
-            width,
-            height,
+            [width, height],
             &self.common_layout,
             &self.color_layout,
             &self.uniform,
