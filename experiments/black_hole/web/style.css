@@ -1,0 +1,129 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #dcd6c8;
+  background: #111110;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #111110;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  background: #080807;
+}
+
+canvas.a5 {
+  width: min(100vw, calc(100dvh * 148 / 210));
+  height: auto;
+  aspect-ratio: 148 / 210;
+  box-shadow: 0 0 0 1px #ffffff26;
+}
+
+aside {
+  position: fixed;
+  top: 24px;
+  left: 28px;
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+
+aside strong {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #e6dfd0;
+}
+
+aside span {
+  font-size: 12px;
+  color: #8f8a7f;
+}
+
+#fps {
+  position: fixed;
+  bottom: 24px;
+  right: 28px;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: #0006;
+  color: #bdb6a7;
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.tp-dfwv {
+  top: 24px !important;
+  right: 28px !important;
+  width: 272px !important;
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+}
+
+body.gui-hidden .tp-dfwv,
+body.gui-hidden aside,
+body.gui-hidden #fps {
+  display: none;
+}
+
+#status,
+#error {
+  position: fixed;
+  bottom: 24px;
+  left: 28px;
+  right: 28px;
+  margin: 0;
+  font-size: 13px;
+}
+
+#error {
+  padding: 16px;
+  background: #341c1c;
+  color: #ffd8d8;
+  white-space: pre-wrap;
+}
+
+@media (aspect-ratio < 1 / 1) {
+  canvas.a5 {
+    margin-right: auto;
+  }
+
+  canvas.a5 ~ .tp-dfwv {
+    top: 0 !important;
+    right: 0 !important;
+    width: min(272px, 100vw) !important;
+    max-height: 100dvh;
+  }
+}
+
+@media (max-width: 600px) {
+  .tp-dfwv {
+    top: 84px !important;
+    right: 16px !important;
+    width: calc(100vw - 32px) !important;
+    max-height: calc(100dvh - 148px);
+  }
+  #fps {
+    right: 16px;
+  }
+}
