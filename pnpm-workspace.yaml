@@ -3,6 +3,7 @@ packages:
   - "web"
   - "experiments/template"
   - "experiments/ribbon03"
+  - "experiments/ribbon04"
   - "experiments/blocks1"
   - "experiments/forest_walk"
   - "experiments/particles"
@@ -12,5 +13,6 @@ packages:
   - "experiments/mountain_fold"
   - "experiments/mountain_slice"
   - "experiments/beyond"
+  - "experiments/black_hole"
 allowBuilds:
   esbuild: true

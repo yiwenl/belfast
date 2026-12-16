@@ -4,6 +4,7 @@ members = [
   "crates/belfast-wasm",
   "experiments/template",
   "experiments/ribbon03",
+  "experiments/ribbon04",
   "experiments/blocks1",
   "experiments/forest_walk",
   "experiments/particles",
@@ -13,6 +14,7 @@ members = [
   "experiments/mountain_fold",
   "experiments/mountain_slice",
   "experiments/beyond",
+  "experiments/black_hole",
 ]
 resolver = "2"
 

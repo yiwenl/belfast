@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Belfast — Luminet Black Hole</title>
+  </head>
+  <body>
+    <canvas aria-label="Interactive Luminet (1979) stippled Schwarzschild black hole"></canvas>
+    <aside>
+      <strong>Black Hole · Luminet (1979)</strong>
+      <span>90,000 dots · Eq. 13 lensing &amp; relativistic beaming</span>
+      <span>Drag to orbit · Scroll to zoom · Space pause · R reset</span>
+    </aside>
+    <p id="fps" aria-label="Frames per second" aria-live="off">— FPS</p>
+    <p id="status" role="status">Computing Luminet lensing table…</p>
+    <pre id="error" role="alert" hidden></pre>
+    <script type="module" src="./web/main.ts"></script>
+  </body>
+</html>
