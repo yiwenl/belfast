@@ -136,6 +136,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "belfast-experiment-abandoned-theater"
+version = "0.1.0"
+dependencies = [
+ "belfast",
+ "bytemuck",
+ "glam",
+ "gltf",
+ "image",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "belfast-experiment-beyond"
 version = "0.1.0"
 dependencies = [

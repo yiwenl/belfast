@@ -19,6 +19,10 @@ struct Params {
     cos_theta0: f32,
     yaw: f32,
     view_half_height: f32,
+    offset_y: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
 };
 
 struct Particle {
@@ -162,7 +166,10 @@ fn vs_main(
     let half_w = params.view_half_height * max(aspect, 1.0);
     let half_h = half_w / max(aspect, 1e-4);
     let plate_pos = dir * b;
-    let ndc_center = vec2<f32>(plate_pos.x / half_w, plate_pos.y / half_h);
+    let ndc_center = vec2<f32>(
+        plate_pos.x / half_w,
+        plate_pos.y / half_h + params.offset_y * 2.0,
+    );
 
     // Coarse off-screen cull before emitting the quad.
     if (abs(ndc_center.x) > 1.05 || abs(ndc_center.y) > 1.05) {

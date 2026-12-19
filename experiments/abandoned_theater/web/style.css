@@ -1,0 +1,75 @@
+:root {
+  color-scheme: dark;
+  background: #080808;
+  color: #ddd;
+  font:
+    13px system-ui,
+    sans-serif;
+}
+
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+
+canvas.portrait {
+  width: min(100vw, calc(100dvh * 9 / 16));
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+
+#controls {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  width: min(260px, 100vw - 32px);
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+  #controls {
+    max-height: calc(50dvh - 24px);
+  }
+}
+
+#fps,
+#status,
+#error {
+  position: fixed;
+  bottom: 16px;
+  margin: 0;
+}
+
+#fps {
+  right: 16px;
+  pointer-events: none;
+  color: #aaa;
+  font:
+    11px ui-monospace,
+    monospace;
+}
+
+#status,
+#error {
+  left: 16px;
+  right: 88px;
+}
+
+#error {
+  max-height: 75dvh;
+  overflow: auto;
+  color: #ffd8d8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

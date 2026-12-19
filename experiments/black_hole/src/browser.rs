@@ -204,11 +204,25 @@ impl ExperimentApp {
         self.scene.reset_view();
     }
 
+    #[wasm_bindgen(js_name = setOffsetY)]
+    pub fn set_offset_y(&mut self, offset_y: f32) -> Result<(), JsValue> {
+        if !offset_y.is_finite() {
+            return Err(js_error("Vertical offset must be finite"));
+        }
+        self.scene.set_offset_y(offset_y);
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = exportSvg)]
-    pub fn export_svg(&self, dot_radius_mm: f32) -> Result<String, JsValue> {
+    pub fn export_svg(&self, dot_radius_mm: f32, min_spacing_mm: f32) -> Result<String, JsValue> {
         if !dot_radius_mm.is_finite() || dot_radius_mm <= 0.0 {
             return Err(js_error("SVG dot radius must be positive and finite"));
         }
-        Ok(self.scene.export_svg(dot_radius_mm))
+        if !min_spacing_mm.is_finite() || min_spacing_mm < 0.0 {
+            return Err(js_error(
+                "SVG minimum spacing must be non-negative and finite",
+            ));
+        }
+        Ok(self.scene.export_svg(dot_radius_mm, min_spacing_mm))
     }
 }

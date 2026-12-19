@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { createBuildQueue, watchSources } from "./wasm-watch.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = process.argv.includes("--cwd")
+  ? process.cwd()
+  : fileURLToPath(new URL("../", import.meta.url));
 const withVite = process.argv.includes("--vite");
 let child;
 let server;
