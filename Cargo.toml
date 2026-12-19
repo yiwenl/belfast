@@ -15,6 +15,7 @@ members = [
   "experiments/mountain_slice",
   "experiments/beyond",
   "experiments/black_hole",
+  "experiments/abandoned_theater",
 ]
 resolver = "2"
 

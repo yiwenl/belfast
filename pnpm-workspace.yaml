@@ -14,5 +14,6 @@ packages:
   - "experiments/mountain_slice"
   - "experiments/beyond"
   - "experiments/black_hole"
+  - "experiments/abandoned_theater"
 allowBuilds:
   esbuild: true

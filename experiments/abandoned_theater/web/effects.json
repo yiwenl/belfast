@@ -1,0 +1,21 @@
+{
+  "lightmap": 0.26,
+  "specular": 0.55,
+  "other_crts": 0.38,
+  "light_enabled": true,
+  "light_strength": 0.38,
+  "light_radius": 4.5,
+  "fog_enabled": true,
+  "fog_density": 0.045,
+  "screen_beams": 1,
+  "particle_scatter": 0.4,
+  "fog_speed": 1,
+  "hdr_output": true,
+  "hdr_peak": 3,
+  "bloom_enabled": true,
+  "bloom_intensity": 0.07,
+  "bloom_radius": 0.72,
+  "bloom_threshold": 0.5,
+  "exposure": 1,
+  "grain": 0.04
+}

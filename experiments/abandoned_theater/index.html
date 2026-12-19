@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Belfast — Abandoned Theater</title>
+  </head>
+  <body>
+    <canvas
+      aria-label="Abandoned theater. Move the mouse through the dust to stir it. Drag to orbit, Shift-drag to pan, scroll to zoom. Press F for fullscreen or H to toggle controls."
+    ></canvas>
+    <aside id="controls" aria-label="Scene controls"></aside>
+    <p id="fps" aria-label="Frames per second" aria-live="off">— FPS</p>
+    <p id="status" role="status">Loading theater…</p>
+    <pre id="error" role="alert" hidden></pre>
+    <script type="module" src="./web/main.ts"></script>
+  </body>
+</html>
