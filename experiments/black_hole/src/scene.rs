@@ -27,6 +27,8 @@ struct ShaderParams {
     cos_theta0: f32,
     yaw: f32,
     view_half_height: f32,
+    offset_y: f32,
+    _pad: [f32; 3],
 }
 
 /// Rust-owned Luminet (1979) black hole stipple scene.
@@ -35,6 +37,7 @@ pub struct Scene {
     pub control: OrbitalControl,
     paused: bool,
     sim_time: f32,
+    offset_y: f32,
     viewport_px: [f32; 2],
     dpr: f32,
     lut: LensingLut,
@@ -168,6 +171,7 @@ impl Scene {
             control,
             paused: false,
             sim_time: 0.0,
+            offset_y: 0.0,
             viewport_px: [1280.0, 720.0],
             dpr: 1.0,
             lut,
@@ -184,6 +188,10 @@ impl Scene {
         self.dpr = dpr.max(0.5);
     }
 
+    pub fn set_offset_y(&mut self, offset_y: f32) {
+        self.offset_y = offset_y.clamp(-1.0, 1.0);
+    }
+
     pub fn toggle_pause(&mut self) -> bool {
         self.paused = !self.paused;
         self.paused
@@ -195,7 +203,7 @@ impl Scene {
         self.control.set_radius(DEFAULT_RADIUS);
     }
 
-    pub fn export_svg(&self, dot_radius_mm: f32) -> String {
+    pub fn export_svg(&self, dot_radius_mm: f32, min_spacing_mm: f32) -> String {
         let pitch = self
             .control
             .pitch()
@@ -210,7 +218,9 @@ impl Scene {
                 cos_theta0: theta0.cos(),
                 yaw: self.control.yaw(),
                 view_half_height: self.control.radius() * 0.78,
+                offset_y: self.offset_y,
                 dot_radius_mm,
+                min_spacing_mm,
             },
         )
     }
@@ -234,6 +244,8 @@ impl Scene {
             cos_theta0: theta0.cos(),
             yaw: self.control.yaw(),
             view_half_height: self.control.radius() * 0.78,
+            offset_y: self.offset_y,
+            _pad: [0.0; 3],
         };
         self.params_buffer.write(device, &[params], 0);
     }

@@ -25,7 +25,7 @@ Open <http://localhost:5192>.
 - `Space`: pause / resume disk rotation
 - `R`: reset view
 - `H`: hide / show UI
-- Tweakpane: switch between **A5 Portrait (148 × 210 mm)** and **Full browser**, adjust SVG dot radius (mm), and **Export A5 SVG** (1 `<circle>` per visible particle in `#primary` / `#secondary` groups)
+- Tweakpane: switch between **A5 Portrait (148 × 210 mm)** and **Full browser**, adjust **Position Y**, **Dot radius (mm)**, and **Min spacing (mm)** (overlapping-circle dedup), and **Export A5 SVG** (white background, black stroke, 10 mm margin, nearest-neighbor sorted for minimal plotter travel, 1 `<circle>` per visible particle in `#primary` / `#secondary` groups)
 
 ## Checks
 

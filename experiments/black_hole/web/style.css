@@ -20,6 +20,11 @@ body {
   justify-content: center;
 }
 
+#stage {
+  width: 100%;
+  height: 100%;
+}
+
 canvas {
   display: block;
   width: 100%;
@@ -28,11 +33,18 @@ canvas {
   background: #080807;
 }
 
-canvas.a5 {
-  width: min(100vw, calc(100dvh * 148 / 210));
-  height: auto;
-  aspect-ratio: 148 / 210;
-  box-shadow: 0 0 0 1px #ffffff26;
+#stage.a5 {
+  --a5-w: min(100vw, calc(100dvh * 148 / 210));
+  width: var(--a5-w);
+  height: calc(var(--a5-w) * 210 / 148);
+  box-sizing: border-box;
+  padding: calc(var(--a5-w) * 10 / 148);
+  background: #080807;
+  box-shadow: 0 0 0 1px #ffffff30;
+}
+
+#stage.a5 canvas {
+  outline: 1px dashed #ffffff24;
 }
 
 aside {
@@ -104,11 +116,11 @@ body.gui-hidden #fps {
 }
 
 @media (aspect-ratio < 1 / 1) {
-  canvas.a5 {
+  #stage.a5 {
     margin-right: auto;
   }
 
-  canvas.a5 ~ .tp-dfwv {
+  #stage.a5 ~ .tp-dfwv {
     top: 0 !important;
     right: 0 !important;
     width: min(272px, 100vw) !important;

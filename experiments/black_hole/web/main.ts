@@ -4,6 +4,7 @@ import { createFpsMeter } from "./fps";
 import { bindOrbitInput } from "./input";
 import "./style.css";
 
+const stage = document.querySelector<HTMLElement>("#stage")!;
 const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const errorOutput = document.querySelector<HTMLElement>("#error")!;
@@ -100,18 +101,27 @@ async function start() {
     app = created;
     detachInput = bindOrbitInput(canvas, created);
     detachKeys = bindKeys(created);
-    canvas.classList.toggle("a5", canvasSize === "a5");
+    stage.classList.toggle("a5", canvasSize === "a5");
     controls = createControls(
       (size) => {
         canvasSize = size;
-        canvas.classList.toggle("a5", size === "a5");
+        stage.classList.toggle("a5", size === "a5");
       },
-      (dotRadiusMm) => {
+      (offsetY) => {
         try {
-          const svg = created.exportSvg(dotRadiusMm);
-          downloadSvg(svg, `luminet-black-hole-a5-${Date.now()}.svg`);
+          created.setOffsetY(offsetY);
         } catch (error) {
           reportError(error);
+        }
+      },
+      ({ dotRadiusMm, minSpacingMm }) => {
+        try {
+          const svg = created.exportSvg(dotRadiusMm, minSpacingMm);
+          downloadSvg(svg, `luminet-black-hole-a5-${Date.now()}.svg`);
+          return (svg.match(/<circle /g) ?? []).length;
+        } catch (error) {
+          reportError(error);
+          return undefined;
         }
       },
       canvasSize,
